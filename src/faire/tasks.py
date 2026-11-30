@@ -141,7 +141,7 @@ def run_task(ds: Dataset, task_id: str, push: bool = True) -> str:
         expand(rule.cmd, entities), container_name=name,
         inputs=[expand(p, entities) for p in rule.inputs],
         outputs=[expand(p, entities) for p in rule.outputs],
-        message=message, explicit=True, result_renderer="disabled",
+        message=message, result_renderer="disabled",
     )
     if push:
         publish(ds, branch)

@@ -58,13 +58,14 @@ def parse_label(label: str) -> dict[str, str]:
 
 
 def match(pattern: str, path: str) -> bool:
-    """Segment-wise glob: ``*`` stays within a segment, ``**`` spans segments."""
+    """Segment-wise glob: ``*`` stays within a segment, ``**`` spans segments. A pattern naming
+    a directory matches the files under it."""
     return _match(pattern.split("/"), path.split("/"))
 
 
 def _match(p: list[str], s: list[str]) -> bool:
     if not p:
-        return not s
+        return True
     if p[0] == "**":
         return any(_match(p[1:], s[i:]) for i in range(len(s) + 1))
     return bool(s) and fnmatchcase(s[0], p[0]) and _match(p[1:], s[1:])
@@ -123,9 +124,12 @@ def trailers(message: str) -> dict[str, list[str]]:
     return out
 
 
-def log(ds: Dataset, revs: str, *paths: str) -> list[tuple[str, dict[str, list[str]]]]:
-    """(commit, faire trailers) newest first, merges excluded."""
-    args = ["log", "--no-merges", "--format=%H%x1f%B%x1e", revs]
+def log(ds: Dataset, revs: str, *paths: str,
+        merges: bool = False) -> list[tuple[str, dict[str, list[str]]]]:
+    """(commit, faire trailers) newest first; merges excluded unless ``merges``."""
+    args = ["log", "--format=%H%x1f%B%x1e", revs]
+    if not merges:
+        args.insert(1, "--no-merges")
     if paths:
         args += ["--", *paths]
     out = []
@@ -153,7 +157,8 @@ class RuleState:
 
 def records(ds: Dataset, rule: str, label: str, base: str | None, head: str = "HEAD") -> list[str]:
     revs = f"{base}..{head}" if base else head
-    return [c for c, t in log(ds, revs)
+    # a rule committing by itself is recorded by DataLad as a merge commit: keep merges
+    return [c for c, t in log(ds, revs, merges=True)
             if t.get(TRAILER_RULE) == [rule] and t.get(TRAILER_SAMPLE) == [label]]
 
 

@@ -137,7 +137,7 @@ def produced(ds: Dataset, stream: str, label: str, branch: str) -> bool:
     for rule in rules.values():
         if stream in rule.sources:
             for commit in records(ds, rule.name, label, base):
-                if git(ds, "diff-tree", "--no-commit-id", "-r", commit).strip():
+                if git(ds, "diff-tree", "--no-commit-id", "-r", "-m", "--first-parent", commit).strip():
                     return True
     return False
 
