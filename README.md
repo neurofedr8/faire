@@ -7,7 +7,9 @@ Building on [FAIR principles](https://www.gofair.foundation/fair-principles) of 
 - A for accessible: data can be fetched 
 - I for interoperable: use file-based standards (eg. BIDS), use git to manage data for interoperability.
 - R for reproducible: everything is run on containers that are part of the data, the call of the containers is logged in commit through datalad-run
-- E for executable: FAIR principles don't have to be only words on paper, they can be living in a machine-actionable schema, and tools to operate on that schema.
+- E for :
+  - executable: FAIR principles don't have to be only words on paper, they can be living in a machine-actionable schema, and tools to operate on that schema.
+  - end-to-end: from instruments to data-sharing, and long-term preservation.
 
 It also builds on:
 - the legacy of [BIDSFlux](https://bids-flux-docs.readthedocs.io/en/latest/) a domain specific proof-of-concept
