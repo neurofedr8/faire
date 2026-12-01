@@ -74,6 +74,17 @@
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/Name"},
           "description": "Ordered entity names identifying a sample"
+        },
+        "session_sets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"$ref": "#/$defs/Name"}
+          },
+          "description": "Valid combinations of streams of one session"
         }
       }
     },

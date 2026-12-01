@@ -38,6 +38,7 @@ from faire.state import (
     sample_of,
     tree,
 )
+from faire.project import DMP_COPY
 from faire.tasks import active_branch, publish
 
 PRESENT, PENDING, PARTIAL, MISSING = "present", "pending", "partial", "missing"
@@ -80,6 +81,39 @@ def sources(ds: Dataset, commit: str = "HEAD") -> dict[str, list[str]]:
 def primary_sources(ds: Dataset) -> set[str]:
     rules, _ = load(ds)
     return {s for r in rules.values() if r.primary for s in r.sources}
+
+
+# -- session sets --------------------------------------------------------------------------
+
+
+def session_sets(ds: Dataset) -> list[frozenset[str]]:
+    """Valid sets of this dataset's source streams in one session, from the plan's ma-DMP copy;
+    one set of every source when the plan declares none."""
+    available = set(sources(ds))
+    file = Path(ds.path) / DMP_COPY
+    declared = []
+    if file.is_file():
+        declared = json.loads(file.read_text())["dmp"]["faire"].get("session_sets", [])
+    sets = {frozenset(s) & available for s in declared} - {frozenset()}
+    return sorted(sets, key=sorted) or [frozenset(available)]
+
+
+def indexed(ds: Dataset, label: str) -> set[str]:
+    """Streams with an item indexed for the sample, as of the sources recorded at HEAD."""
+    return {stream for stream, paths in sources(ds).items()
+            if any(label in upstream_samples(ds, p, "HEAD") for p in paths)}
+
+
+def session_streams(ds: Dataset, label: str) -> tuple[frozenset[str] | None, set[str]]:
+    """The streams expected in the session and the streams it has so far (indexed or marked).
+    They are the set equal to the latter, else the only set containing it; ``None`` when no
+    set or several sets contain it."""
+    row = current(ds, label)
+    have = indexed(ds, label) | {s for s, v in row.items() if v in WAIVED}
+    sets = session_sets(ds)
+    exact = [s for s in sets if s == have]
+    candidates = exact or [s for s in sets if have <= s]
+    return (candidates[0] if len(candidates) == 1 else None), have
 
 
 # -- status table --------------------------------------------------------------------------
@@ -152,10 +186,11 @@ def current(ds: Dataset, label: str) -> dict[str, str]:
 
 
 def compute(ds: Dataset, label: str, branch: str) -> dict[str, str]:
-    """Status of every source stream for the sample."""
+    """Status of every stream of the sample's session."""
     row = current(ds, label)
+    chosen, have = session_streams(ds, label)
     out = {}
-    for stream in sorted(sources(ds)):
+    for stream in sorted(chosen or have):
         made = produced(ds, stream, label, branch)
         recorded = row.get(stream)
         if recorded == PARTIAL or (recorded == MISSING and not made):
@@ -213,6 +248,9 @@ def mark(ds: Dataset, stream: str, by: str, push: bool = True) -> str:
         raise LifecycleError(f"{branch!r} is not a session branch")
     if stream not in sources(ds):
         raise LifecycleError(f"{stream!r} is not a source of this dataset")
+    have = session_streams(ds, label)[1]
+    if not any(have | {stream} <= s for s in session_sets(ds)):
+        raise LifecycleError(f"no session set holds {sorted(have | {stream})}")
     value = PARTIAL if produced(ds, stream, label, branch) else MISSING
     paths = write_status(ds, label, {**compute(ds, label, branch), stream: value})
     ds.save(path=paths, message=(f"faire: {stream} {value} for {label}\n\n"
@@ -234,9 +272,17 @@ def waived_patterns(ds: Dataset, label: str) -> tuple[str, ...]:
 
 
 def completeness(ds: Dataset, label: str) -> tuple[bool, str]:
-    """Built-in blocking check: no stream of the sample may be pending."""
+    """Built-in blocking check: the streams of the session equal a session set, none pending."""
     row = current(ds, label)
-    expected = sorted(sources(ds))
+    chosen, have = session_streams(ds, label)
+    if chosen is None:
+        sets = [s for s in session_sets(ds) if have <= s]
+        if not sets:
+            return False, f"no session set holds {', '.join(sorted(have))}"
+        lack = "; ".join(f"[{', '.join(sorted(s))}] lacks {', '.join(sorted(s - have))}"
+                         for s in sets)
+        return False, f"session streams {', '.join(sorted(have))} match no set: {lack}"
+    expected = sorted(chosen)
     pending = [s for s in expected if row.get(s, PENDING) == PENDING]
     waived = [f"{s} ({row[s]})" for s in expected if row.get(s) in WAIVED]
     lines = []

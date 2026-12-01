@@ -17,6 +17,7 @@ Full example: [`examples/madmp/single_site.json`](../examples/madmp/single_site.
 | Key | Required | Meaning |
 |---|---|---|
 | `sample_entities` | yes | Ordered entity names identifying a sample, e.g. `["subject", "session"]` |
+| `session_sets` | no | Valid combinations of streams in one session, e.g. `[["dicoms", "physio"], ["ephys", "physio"], ["beh"]]`. The streams of a session (those indexed for it, plus those a reviewer marked) must equal one set, or be contained in only one set, whose other streams are then pending. Default: one set of every stream |
 
 ## `dataset`
 

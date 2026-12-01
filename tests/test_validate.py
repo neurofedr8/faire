@@ -239,3 +239,24 @@ def test_superdataset_named_after_its_identifier(doc):
     plan = Plan.from_document(doc)
     assert layout.superdataset(plan).logical == "studyx"
     assert layout.units(plan)[-1].logical == "studyx"
+
+
+def test_session_sets(doc):
+    doc["dmp"]["faire"]["session_sets"] = [["dicoms", "physio"], ["physio"]]
+    assert validate(doc) == []
+    assert Plan.from_document(doc).session_sets == (("dicoms", "physio"), ("physio",))
+
+
+def test_session_set_unknown_stream(doc):
+    doc["dmp"]["faire"]["session_sets"] = [["dicoms", "eyetrack"]]
+    assert any("session_sets[0]" in m and "eyetrack" in m for m in messages(doc))
+
+
+def test_session_set_not_a_stream(doc):
+    doc["dmp"]["faire"]["session_sets"] = [["dicoms", "bids"]]
+    assert any("'bids' is not a stream" in m for m in messages(doc))
+
+
+def test_session_set_repeated(doc):
+    doc["dmp"]["faire"]["session_sets"] = [["dicoms", "physio"], ["physio", "dicoms"]]
+    assert any("session_sets[1]" in m and "repeats" in m for m in messages(doc))

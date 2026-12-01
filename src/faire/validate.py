@@ -55,6 +55,7 @@ def validate(doc: Any) -> list[Violation]:
     violations += _instruments(datasets)
     violations += _urls(datasets)
     violations += _s3(datasets)
+    violations += _session_sets(doc)
     return violations
 
 
@@ -184,6 +185,20 @@ def _instruments(datasets: list[dict]) -> list[Violation]:
             if name in seen:
                 out.append(Violation(where, f"instrument instance {name!r} declared twice"))
             seen.add(name)
+    return out
+
+
+def _session_sets(doc: dict) -> list[Violation]:
+    streams = {d["dataset_id"]["identifier"] for d in doc["dmp"]["dataset"]
+               if any("faire" in t for t in d.get("technical_resource", []))}
+    out, seen = [], []
+    for i, names in enumerate(doc["dmp"]["faire"].get("session_sets", [])):
+        where = f"dmp.faire.session_sets[{i}]"
+        out += [Violation(where, f"{n!r} is not a stream of the plan")
+                for n in names if n not in streams]
+        if set(names) in seen:
+            out.append(Violation(where, f"repeats the set of session_sets[{seen.index(set(names))}]"))
+        seen.append(set(names))
     return out
 
 

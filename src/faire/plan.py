@@ -94,6 +94,7 @@ class Dataset:
 class Plan:
     sample_entities: tuple[str, ...]
     datasets: dict[str, Dataset]
+    session_sets: tuple[tuple[str, ...], ...] = ()  # empty: the only set holds every stream
 
     @classmethod
     def from_document(cls, doc: dict[str, Any]) -> Plan:
@@ -127,6 +128,7 @@ class Plan:
         return cls(
             sample_entities=tuple(ext["sample_entities"]),
             datasets=datasets,
+            session_sets=tuple(tuple(x) for x in ext.get("session_sets", ())),
         )
 
     @property

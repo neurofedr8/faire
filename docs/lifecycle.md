@@ -14,6 +14,11 @@ open session, and opens a session branch with a draft pull request for each new 
 primary source. A session branch therefore differs from `dev` by its sample's outputs and
 status only. Sessions are merged by faire, never through the platform: once the blocking
 checks (including `completeness`) passed, the session pipeline offers a manual `merge` job.
+
+`completeness` fails while a stream of the session is pending. A session's streams are those of the
+plan's `session_sets` (see `docs/profile.md`) equal to, or the only one containing, the streams indexed
+for its sample and those a reviewer marked with `faire mark`. A session whose streams fit no set, or
+several, fails and the message lists what each candidate set lacks.
 `faire merge` refuses unless the pull request has a human approval and the branch is still at
 the checked commit; it then merges with a merge commit (never squashed, so run records
 survive), pushes the target and deletes the session branch. Because faire makes the merge
