@@ -1,6 +1,5 @@
-# FAIRe
+# faire : "Juste faire le!" 🄯
 
-"Juste FAIRe le!" 🄯
 A lot of Open-Science initiatives talk about open-science, here we try to do it!
 
 Building on [FAIR principles](https://www.gofair.foundation/fair-principles) of research data management which we implement in practice:
@@ -25,6 +24,6 @@ See `openspec/changes/madmp-dataops-foundation/` for the specification.
 
 ## references
 
-### nostalgia (ref for the French who were old enough in late nineties)
+**for the French who were old enough in late nineties**
 |La barre de faire quoi? 
 |[La barre de faire tout!](https://www.youtube.com/watch?v=SeToVbTA_ls)
