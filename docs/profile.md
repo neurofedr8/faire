@@ -10,7 +10,7 @@ Check a plan with:
 faire validate dmp.json
 ```
 
-Full example: [`examples/madmp/single_site.json`](../examples/madmp/single_site.json).
+Full example: [`examples/madmp/single_site.json`](https://github.com/neurofedr8/faire/blob/main/examples/madmp/single_site.json).
 
 ## `dmp.faire`
 
