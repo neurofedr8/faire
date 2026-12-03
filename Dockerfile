@@ -11,9 +11,12 @@ RUN echo "@edge https://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/ap
     && apk add --no-cache "squashfuse@edge>=0.6.3" \
     && apk info -v squashfuse
 
+# Apptainer binds /etc/localtime into every container (and ReproNim's singularity_cmd binds a UTC
+# zone over it): it must exist, which installing tzdata alone does not do on Alpine.
 RUN apk add --no-cache \
     apptainer ca-certificates libseccomp squashfs-tools fuse2fs fuse-overlayfs gocryptfs \
-    python3 py3-pip git git-annex openssh-client curl bzip2 bash jq 7zip tzdata uv
+    python3 py3-pip git git-annex openssh-client curl bzip2 bash jq 7zip tzdata uv \
+ && ln -sf /usr/share/zoneinfo/UTC /etc/localtime
 
 # faire lives in its own virtualenv; the patched squashfuse comes first on PATH
 ENV PATH=/opt/faire/bin:/opt/squashfuse/bin:$PATH
