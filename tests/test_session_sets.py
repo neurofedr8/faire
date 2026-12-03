@@ -1,7 +1,6 @@
 """Completeness against the plan's session sets (`faire.session_sets`)."""
 
 import pytest
-from datalad.api import Dataset
 
 from conftest import make_env, reference_doc, write_doc
 from faire import lifecycle as L

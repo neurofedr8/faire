@@ -23,6 +23,7 @@ from datalad.api import Dataset
 from datalad.runner.exception import CommandError
 
 from faire.branches import bump_source, checkout_sources
+from faire.project import DMP_COPY
 from faire.rules import expand, load
 from faire.state import (
     BASE,
@@ -38,7 +39,6 @@ from faire.state import (
     sample_of,
     tree,
 )
-from faire.project import DMP_COPY
 from faire.tasks import active_branch, publish
 
 PRESENT, PENDING, PARTIAL, MISSING = "present", "pending", "partial", "missing"
@@ -171,7 +171,8 @@ def produced(ds: Dataset, stream: str, label: str, branch: str) -> bool:
     for rule in rules.values():
         if stream in rule.sources:
             for commit in records(ds, rule.name, label, base):
-                if git(ds, "diff-tree", "--no-commit-id", "-r", "-m", "--first-parent", commit).strip():
+                if git(ds, "diff-tree", "--no-commit-id", "-r", "-m", "--first-parent",
+                       commit).strip():
                     return True
     return False
 

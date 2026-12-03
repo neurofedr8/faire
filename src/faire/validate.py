@@ -197,7 +197,8 @@ def _session_sets(doc: dict) -> list[Violation]:
         out += [Violation(where, f"{n!r} is not a stream of the plan")
                 for n in names if n not in streams]
         if set(names) in seen:
-            out.append(Violation(where, f"repeats the set of session_sets[{seen.index(set(names))}]"))
+            first = seen.index(set(names))
+            out.append(Violation(where, f"repeats the set of session_sets[{first}]"))
         seen.append(set(names))
     return out
 
