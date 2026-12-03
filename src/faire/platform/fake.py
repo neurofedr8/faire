@@ -24,6 +24,7 @@ class FakeRepo:
     merged: set[int] = field(default_factory=set)
     approved: dict[int, list[str]] = field(default_factory=dict)
     opened_empty: dict[int, str] = field(default_factory=dict)  # source head, if in target
+    closed: set[int] = field(default_factory=set)
 
 
 class FakePlatform(Platform):
@@ -99,11 +100,12 @@ class FakePlatform(Platform):
     def open_pull_requests(self, repo: Repository) -> list[PullRequest]:
         entry = self.entry(repo)
         for pr in entry.pull_requests:  # like a forge: merged once the target contains it
-            if (pr.number not in entry.merged
+            if (pr.number not in entry.merged and pr.number not in entry.closed
                     and entry.opened_empty.get(pr.number) != self._head(repo, pr.source)
                     and self._contains(repo, pr.target, pr.source)):
                 entry.merged.add(pr.number)
-        return [pr for pr in entry.pull_requests if pr.number not in entry.merged]
+        return [pr for pr in entry.pull_requests
+                if pr.number not in entry.merged and pr.number not in entry.closed]
 
     @staticmethod
     def _head(repo: Repository, branch: str) -> str | None:
@@ -121,6 +123,9 @@ class FakePlatform(Platform):
             return True
         except CommandError:
             return False
+
+    def close_pull_request(self, repo: Repository, number: int) -> None:
+        self.entry(repo).closed.add(number)
 
     def comment(self, repo: Repository, number: int, body: str) -> None:
         self.entry(repo).comments.append((number, body))

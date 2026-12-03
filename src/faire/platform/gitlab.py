@@ -181,6 +181,14 @@ class GitLabPlatform(Platform):
             raise self._wrap(exc) from exc
         return [self._pr(mr) for mr in found]
 
+    def close_pull_request(self, repo: Repository, number: int) -> None:
+        try:
+            mr = self._project(repo).mergerequests.get(number)
+            mr.state_event = "close"
+            mr.save()
+        except gle.GitlabError as exc:
+            raise self._wrap(exc) from exc
+
     def comment(self, repo: Repository, number: int, body: str) -> None:
         try:
             self._project(repo).mergerequests.get(number).notes.create({"body": body})

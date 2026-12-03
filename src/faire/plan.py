@@ -73,6 +73,7 @@ class Dataset:
     sources: tuple[str, ...]
     instruments: tuple[Instrument, ...]
     distributions: tuple[Distribution, ...]
+    preview: bool = False  # also follows its sources' open sessions
 
     @property
     def is_stream(self) -> bool:
@@ -123,6 +124,7 @@ class Plan:
                     )
                     for dist in d.get("distribution", [])
                 ),
+                preview=bool(dext.get("preview", False)),
             )
             datasets[ds.id] = ds
         return cls(
@@ -143,6 +145,10 @@ class Plan:
     def derived_from(self, dataset_id: str) -> list[Dataset]:
         """Datasets listing ``dataset_id`` as a source."""
         return [ds for ds in self.datasets.values() if dataset_id in ds.sources]
+
+    def previews_of(self, dataset_id: str) -> list[Dataset]:
+        """Preview datasets listing ``dataset_id`` as a source."""
+        return [ds for ds in self.derived_from(dataset_id) if ds.preview]
 
 
 def sample_label(entities: dict[str, str], order: tuple[str, ...]) -> str:

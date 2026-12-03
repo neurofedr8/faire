@@ -291,7 +291,24 @@ def completeness(ds: Dataset, label: str) -> tuple[bool, str]:
         lines.append("pending: " + ", ".join(pending))
     if waived:
         lines.append("declared absent: " + ", ".join(waived))
-    return not pending, "\n".join(lines)
+    waiting = awaiting(ds) if is_preview(ds) else []
+    if waiting:
+        lines.append("awaiting merge of " + ", ".join(waiting))
+    return not pending and not waiting, "\n".join(lines)
+
+
+def awaiting(ds: Dataset) -> list[str]:
+    """Sources of the preview session whose pointer is not yet in their target branch."""
+    branch = active_branch(ds)
+    recorded = tree(ds, "HEAD")
+    out = []
+    for source, paths in sorted(sources(ds).items()):
+        for path in paths:
+            _source(ds, path, fetch=True)
+            if not accepted(ds, path, recorded[path][1], branch):
+                out.append(source)
+                break
+    return out
 
 
 # -- sessions from upstream ----------------------------------------------------------------
@@ -376,8 +393,11 @@ def _update_base(ds: Dataset) -> list[str]:
     return []
 
 
-def _merge_base_into(ds: Dataset, branch: str, ci: bool) -> bool:
-    """Merge ``base`` into ``branch`` on origin; False when it already contains it."""
+def _merge_base_into(ds: Dataset, branch: str, ci: bool, resolve=None) -> bool:
+    """Merge ``base`` into ``branch`` on origin; False when it already contains it.
+
+    ``resolve(path)`` gives the commit a conflicting source pointer takes (preview sessions);
+    any other conflict fails."""
     head = f"refs/remotes/origin/{branch}"
     try:
         git(ds, "merge-base", "--is-ancestor", BASE, head)
@@ -389,24 +409,134 @@ def _merge_base_into(ds: Dataset, branch: str, ci: bool) -> bool:
         ds.repo.call_git(["merge", "-q", "--no-edit", "-m",
                           f"faire: merge {BASE} into {branch}", BASE])
     except CommandError as exc:
-        ds.repo.call_git(["merge", "--abort"])
-        raise LifecycleError(f"merging {BASE} into {branch} conflicts: {exc}") from exc
+        conflicted = git(ds, "diff", "--name-only", "--diff-filter=U").split()
+        fixes = {p: resolve(p) for p in conflicted} if resolve else {}
+        if not conflicted or not all(fixes.values()):
+            ds.repo.call_git(["merge", "--abort"])
+            raise LifecycleError(f"merging {BASE} into {branch} conflicts: {exc}") from exc
+        for path, commit in fixes.items():
+            ds.repo.call_git(["update-index", "--cacheinfo", f"160000,{commit},{path}"])
+        ds.repo.call_git(["commit", "-q", "--no-edit"])
     _push(ds, branch, ci)
+    return True
+
+
+# -- preview sessions ----------------------------------------------------------------------
+
+
+def is_preview(ds: Dataset) -> bool:
+    """The plan marks this dataset as following its sources' open sessions."""
+    from faire.project import dataset_plan
+
+    _, unit = dataset_plan(ds)
+    return bool(unit and unit.dataset.preview)
+
+
+def _source(ds: Dataset, path: str, fetch: bool = False) -> Dataset:
+    sub = ds.pathobj / path
+    if not (sub / ".git").exists():
+        ds.get(path, get_data=False, result_renderer="disabled")
+    source = Dataset(sub)
+    if fetch:  # pruned: a deleted session branch must not look open
+        source.repo.call_git(["fetch", "-q", "--prune", "origin"])
+    return source
+
+
+def source_sessions(ds: Dataset) -> dict[str, dict[str, str]]:
+    """Open session branches of the sources -> {source path: head}."""
+    out: dict[str, dict[str, str]] = {}
+    for paths in sources(ds, BASE).values():
+        for path in paths:
+            source = _source(ds, path, fetch=True)
+            for branch in _remote_branches(source):
+                if sample_of(branch) is not None:
+                    out.setdefault(branch, {})[path] = git(
+                        source, "rev-parse", f"refs/remotes/origin/{branch}").strip()
+    return out
+
+
+def accepted(ds: Dataset, path: str, commit: str, branch: str) -> bool:
+    """``commit`` of the source at ``path`` is in the source's target of ``branch``."""
+    try:
+        git(_source(ds, path), "merge-base", "--is-ancestor", commit,
+            f"refs/remotes/origin/{base_of(branch)}")
+        return True
+    except CommandError:
+        return False
+
+
+def _source_paths(ds: Dataset) -> list[str]:
+    return [p for ps in sources(ds, BASE).values() for p in ps]
+
+
+def _wanted(ds: Dataset, branch: str, upstream: dict[str, dict[str, str]]) -> dict[str, str]:
+    """Pointers of a preview session: the source's session head while it is open, else the
+    pointer ``base`` records (the source's ``dev``)."""
+    on_base = tree(ds, BASE)
+    return {p: upstream.get(branch, {}).get(p) or on_base[p][1] for p in _source_paths(ds)}
+
+
+def _abandoned(ds: Dataset, branch: str, upstream: dict[str, dict[str, str]]) -> bool:
+    """No source session is open for ``branch`` and a pointer is on a source commit its target
+    never received."""
+    if branch in upstream:
+        return False
+    on_base, recorded = tree(ds, BASE), tree(ds, f"refs/remotes/origin/{branch}")
+    return any(recorded.get(p, ("", ""))[1] not in ("", on_base[p][1])
+               and not accepted(ds, p, recorded[p][1], branch) for p in _source_paths(ds))
+
+
+def _close(ds: Dataset, branch: str, platform, repository) -> None:
+    if platform:
+        for pr in platform.open_pull_requests(repository):
+            if pr.source == branch:
+                platform.close_pull_request(repository, pr.number)
+        platform.delete_branch(repository, branch)
+    else:
+        ds.repo.call_git(["push", "-q", "--no-verify", "origin", f":refs/heads/{branch}"])
+
+
+def _point(ds: Dataset, branch: str, pointers: dict[str, str]) -> bool:
+    """Commit ``pointers`` on ``branch`` (checked out) when they differ; True when committed."""
+    recorded = tree(ds, "HEAD")
+    moved = {p: c for p, c in pointers.items() if recorded.get(p, ("", ""))[1] != c}
+    if not moved:
+        return False
+    for path, commit in moved.items():
+        ds.repo.call_git(["update-index", "--cacheinfo", f"160000,{commit},{path}"])
+    ds.repo.call_git(["commit", "-q", "-m", "faire: preview sources\n\n"
+                      + "\n".join(f"{p}: {c}" for p, c in sorted(moved.items()))])
     return True
 
 
 def update(ds: Dataset, platform=None, repository=None) -> list[str]:
     """The ``update`` task on ``base``: sources to their ``dev`` heads, ``base`` merged into
-    ``dev``, ``pilot`` and every open session, and sessions opened for new samples."""
+    ``dev``, ``pilot`` and every open session, and sessions opened for new samples. A preview
+    dataset also follows its sources' open sessions: it opens one for each, points it at the
+    source session's head, and closes it when the source session was abandoned."""
     original = ds.repo.get_active_branch()
     lines = _update_base(ds)
     for target in TARGETS:
         if target in _remote_branches(ds) and _merge_base_into(ds, target, ci=False):
             lines.append(f"merged {BASE} into {target}")
     sessions = set(open_sessions(ds))
+    preview = is_preview(ds)
+    upstream = source_sessions(ds) if preview else {}
     for branch in sorted(sessions):
-        if _merge_base_into(ds, branch, ci=True):
+        if preview and _abandoned(ds, branch, upstream):
+            _close(ds, branch, platform, repository)
+            sessions.discard(branch)
+            lines.append(f"closed {branch}: its source session was closed unmerged")
+    for branch in sorted(sessions):
+        wanted = _wanted(ds, branch, upstream) if preview else {}
+        if _merge_base_into(ds, branch, ci=True, resolve=wanted.get):
             lines.append(f"merged {BASE} into {branch}")
+        if preview:
+            # the push of the base merge moved the remote-tracking ref too
+            ds.repo.call_git(["checkout", "-q", "-B", branch, f"refs/remotes/origin/{branch}"])
+            if _point(ds, branch, wanted):
+                _push(ds, branch, ci=True)
+                lines.append(f"pointed {branch} at its sources' session")
     srcs = sources(ds, BASE)
     samples: dict[str, bool] = {}
     for stream in sorted(primary_sources(ds) & set(srcs)):
@@ -414,6 +544,19 @@ def update(ds: Dataset, platform=None, repository=None) -> list[str]:
             for label, pilot in upstream_samples(ds, path, BASE).items():
                 samples[label] = samples.get(label, False) or pilot
     done = {target: processed(ds, target) for target in TARGETS}
+    for branch in sorted(set(upstream) - sessions):
+        label = sample_of(branch)
+        if label in done[base_of(branch)]:
+            continue
+        ds.repo.call_git(["checkout", "-q", "-B", branch, BASE])
+        _point(ds, branch, _wanted(ds, branch, upstream))
+        _push(ds, branch, ci=True)
+        if platform:
+            platform.ensure_pull_request(repository, branch, base_of(branch), f"Session {label}",
+                                         f"Preview of {label}, under review in its source.",
+                                         draft=True)
+        sessions.add(branch)
+        lines.append(f"opened {branch} (preview)")
     for label, pilot in sorted(samples.items()):
         branch = branch_for(label, pilot)
         target = "pilot" if pilot else "dev"

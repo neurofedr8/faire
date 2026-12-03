@@ -56,6 +56,7 @@ def validate(doc: Any) -> list[Violation]:
     violations += _urls(datasets)
     violations += _s3(datasets)
     violations += _session_sets(doc)
+    violations += _preview(datasets)
     return violations
 
 
@@ -200,6 +201,20 @@ def _session_sets(doc: dict) -> list[Violation]:
             first = seen.index(set(names))
             out.append(Violation(where, f"repeats the set of session_sets[{first}]"))
         seen.append(set(names))
+    return out
+
+
+def _preview(datasets: list[dict]) -> list[Violation]:
+    ids = {d["dataset_id"]["identifier"] for d in datasets}
+    out = []
+    for i, d in enumerate(datasets):
+        if not d["faire"].get("preview"):
+            continue
+        derived = any(link["relation_type"] == DERIVED_FROM and link["identifier"] in ids
+                      for link in d.get("related_identifier", []))
+        if not derived or d["faire"].get("path") == ROOT:
+            out.append(Violation(_where(i, d), "preview is only for datasets derived from "
+                                 "datasets of the plan, other than the superdataset"))
     return out
 
 

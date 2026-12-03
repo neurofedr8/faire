@@ -260,3 +260,17 @@ def test_session_set_not_a_stream(doc):
 def test_session_set_repeated(doc):
     doc["dmp"]["faire"]["session_sets"] = [["dicoms", "physio"], ["physio", "dicoms"]]
     assert any("session_sets[1]" in m and "repeats" in m for m in messages(doc))
+
+
+def test_preview_on_derived(doc):
+    ds(doc, "fmriprep")["faire"]["preview"] = True
+    assert messages(doc) == []
+    plan = Plan.from_document(doc)
+    assert plan.datasets["fmriprep"].preview
+    assert [d.id for d in plan.previews_of("bids")] == ["fmriprep"]
+
+
+def test_preview_on_stream(doc):
+    ds(doc, "dicoms")["faire"]["preview"] = True
+    assert any("(dicoms)" in m and "preview is only for datasets derived" in m
+               for m in messages(doc))

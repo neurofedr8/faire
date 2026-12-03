@@ -189,6 +189,7 @@ def test_branch_decides(project, tmp_path):
     assert dev.jobs == [("sync-accepted", "faire sync --stage accepted")]
     assert dev.downstream == ("lab/study/derivatives/x",)
     assert T.pipeline(ds, "pilot", downstream=("lab/study/derivatives/x",)).downstream == ()
+    assert T.pipeline(ds, "dev", previews=("lab/study/derivatives/qc",)).downstream == ()
     text = T.render_gitlab(dev)
     assert "trigger:\n    project: lab/study/derivatives/x\n    branch: base" in text
     assert T.downstream_paths("lab/study/sourcedata/dicoms/a_X", "sourcedata/dicoms/a_X",
@@ -209,7 +210,14 @@ def test_next_wave_and_loop_guard(project, tmp_path):
     T.run_all(ds)
     settled = T.pipeline(ds, "convert/subject-05_session-a")
     assert not settled.tasks and "completeness" in [c.name for c in settled.checks]
-    assert settled.merge
+    assert settled.merge and settled.downstream == ()
+    # a settled session triggers its preview datasets only
+    settled = T.pipeline(ds, "convert/subject-05_session-a",
+                         downstream=("lab/study/derivatives/x",),
+                         previews=("lab/study/derivatives/qc",))
+    assert settled.downstream == ("lab/study/derivatives/qc",)
+    assert "project: lab/study/derivatives/qc" in T.render_gitlab(settled)
+    assert json.loads(T.render_github(settled))["downstream"] == ["lab/study/derivatives/qc"]
     for _ in range(2):
         ds.repo.call_git(["commit", "-q", "--allow-empty", "-m",
                           "faire: deface x\n\nfaire-rule: deface\n"

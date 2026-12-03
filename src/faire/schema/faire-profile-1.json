@@ -97,6 +97,10 @@
         "path": {
           "type": "string",
           "description": "Relative path in the study superdataset; '.' is the superdataset itself; absent: not registered"
+        },
+        "preview": {
+          "type": "boolean",
+          "description": "Derived dataset that also processes its sources' sessions under review"
         }
       }
     },

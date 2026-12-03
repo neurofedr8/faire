@@ -346,11 +346,11 @@ class Pipeline:
 
 def pipeline(ds: Dataset, branch: str, stage: str = "collection",
              downstream: tuple[str, ...] = (), sync: bool = False,
-             superdataset: bool = False) -> Pipeline:
+             superdataset: bool = False, previews: tuple[str, ...] = ()) -> Pipeline:
     """The pipeline of ``branch``: ``update`` on ``base``; sync and downstream triggers on
-    ``dev`` (pilots do not cascade); tasks then status, or checks and a manual merge when
-    nothing is due, on a session branch; release on the superdataset's ``rel/*`` and tagging
-    on its ``main``; nothing elsewhere."""
+    ``dev`` (pilots do not cascade); tasks then status, or checks, a manual merge and the
+    ``previews`` triggers when nothing is due, on a session branch; release on the
+    superdataset's ``rel/*`` and tagging on its ``main``; nothing elsewhere."""
     from faire import lifecycle as L
 
     if superdataset and branch.startswith("rel/"):
@@ -374,7 +374,8 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
     if stage == "collection":
         checks = [Check(L.COMPLETENESS, True, ("collection",), ""), *checks]
         pending = tuple(s for s, v in L.compute(ds, label, branch).items() if v == L.PENDING)
-    return Pipeline(checks=checks, stage=stage, pending=pending, merge=True)
+    return Pipeline(checks=checks, stage=stage, pending=pending, merge=True,
+                    downstream=previews)
 
 
 def downstream_paths(project_path: str, own: str, targets: list[str]) -> tuple[str, ...]:

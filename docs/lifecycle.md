@@ -28,6 +28,27 @@ and `faire release` refuses to publish one whose history holds a real date.
 A merge into `dev` syncs the `accepted` distributions and triggers the `base` pipeline of the
 datasets derived from this one. Pilots do not cascade.
 
+## Preview sessions
+
+A derived dataset with `preview: true` in the ma-DMP (for example quality control) also
+processes its sources' sessions while they are under review. A source session pipeline with
+no task due (every rule ran, in-place ones such as defacing included) triggers the `base`
+pipeline of its preview datasets. Their `update` then:
+
+- opens `convert/<sample>` (or `convert-pilot/<sample>`) with a draft pull request for each
+  open session of a source;
+- points the source of each preview session at the source session's head while that session is
+  open, and otherwise at the source's `dev` as `base` records it. When merging `base` conflicts
+  on such a pointer, the pointer wins;
+- deletes a preview session, and closes its pull request, once its source session is gone
+  without reaching the source's `dev` (or `pilot`).
+
+Tasks are due when their inputs' content changes, so a preview re-runs only what a reworked
+session changed, and keeps its results when the source session merges unchanged. Its
+`completeness` fails with `awaiting merge of <source>` until the source session is merged;
+merging the preview still needs a human approval. Preview sessions trigger nothing
+downstream; datasets derived from a preview dataset follow its `dev`.
+
 ## Stages
 
 | Stage | Covers | Fulfilled by |

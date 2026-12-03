@@ -204,15 +204,21 @@ def plan_cmd(dataset_path, ci_render, stage, project_path) -> None:
     branch = ds.repo.get_active_branch() or os.environ.get("CI_COMMIT_REF_NAME", "")
     plan, unit = _dataset_plan(ds)
     downstream: tuple[str, ...] = ()
+    previews: tuple[str, ...] = ()
     sync = superdataset = False
     if plan and unit:
         superdataset = unit.is_superdataset
-        targets = [layout.logical_path(d) for d in plan.derived_from(unit.dataset.id)]
-        downstream = (T.downstream_paths(project_path, unit.logical, targets)
-                      if project_path else tuple(targets))
+
+        def paths(datasets) -> tuple[str, ...]:
+            targets = [layout.logical_path(d) for d in datasets]
+            return (T.downstream_paths(project_path, unit.logical, targets)
+                    if project_path else tuple(targets))
+
+        downstream = paths(plan.derived_from(unit.dataset.id))
+        previews = paths(plan.previews_of(unit.dataset.id))
         sync = bool(unit.dataset.distributions_at("accepted"))
     try:
-        pipe = T.pipeline(ds, branch, stage, downstream, sync, superdataset)
+        pipe = T.pipeline(ds, branch, stage, downstream, sync, superdataset, previews)
     except T.TaskError as exc:
         raise click.ClickException(str(exc)) from exc
     if ci_render == "gitlab":

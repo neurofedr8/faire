@@ -36,6 +36,7 @@ Standard fields faire reads:
 |---|---|---|
 | `template` | yes | Copier template of the dataset |
 | `path` | no | Relative path in the study superdataset, e.g. `derivatives/fmriprep`. No segment may contain `.`, and no path may equal or contain another. Without a path the dataset is not registered in the superdataset. Path `.` makes the dataset the study superdataset (see below). |
+| `preview` | no | `true` on a dataset derived from datasets of the plan (not the superdataset): it also processes each session of its sources while that session is under review, e.g. quality control informing the review. See [preview sessions](lifecycle.md#preview-sessions). |
 
 ### The study superdataset
 

@@ -97,6 +97,10 @@ class Platform(ABC):
     def open_pull_requests(self, repo: Repository) -> list[PullRequest]: ...
 
     @abstractmethod
+    def close_pull_request(self, repo: Repository, number: int) -> None:
+        """Close pull request ``number`` without merging it."""
+
+    @abstractmethod
     def comment(self, repo: Repository, number: int, body: str) -> None: ...
 
     @abstractmethod

@@ -8,7 +8,9 @@
 		// Apptainer, run unprivileged (user namespaces + FUSE), see runArgs.
 		"ghcr.io/miguelrodo/devcontainerfeatures/apptainer:1": {},
 		// Claude Code needs node; Zed's Claude Code (ACP) integration also uses it.
-		"ghcr.io/devcontainers/features/node:1": {}
+		"ghcr.io/devcontainers/features/node:1": {},
+		// OpenSpec CLI (spec-driven change workflow used in openspec/).
+		"ghcr.io/jrussellsmyth/devcontainer-features/openspec:1": {}
 	},
 
 	// Non-root user: apptainer must work without setuid/root.
