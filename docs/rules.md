@@ -29,7 +29,8 @@ datalad-container configuration (`image`, `cmdexec`).
 
 Patterns and commands use `{entity}` placeholders, filled from the session's sample (the entity
 names of the ma-DMP), and glob wildcards: `*` within a path segment, `**` across segments.
-Patterns may reach into `sourcedata/` subdatasets.
+Patterns may reach into `sourcedata/` subdatasets. A pattern naming a directory (with or without a
+trailing `/`) matches the files under it.
 
 A rule is **due** on a session branch when its inputs exist and either it has not run on the
 branch, or its inputs (file contents and source subdataset commits) differ from what they were

@@ -59,8 +59,8 @@ def parse_label(label: str) -> dict[str, str]:
 
 def match(pattern: str, path: str) -> bool:
     """Segment-wise glob: ``*`` stays within a segment, ``**`` spans segments. A pattern naming
-    a directory matches the files under it."""
-    return _match(pattern.split("/"), path.split("/"))
+    a directory matches the files under it; a trailing ``/`` is ignored."""
+    return _match(pattern.rstrip("/").split("/"), path.split("/"))
 
 
 def _match(p: list[str], s: list[str]) -> bool:
@@ -73,7 +73,7 @@ def _match(p: list[str], s: list[str]) -> bool:
 
 def inside(pattern: str, sub: str) -> str | None:
     """Remainder of ``pattern`` inside subdataset path ``sub`` when it reaches into it."""
-    p, s = pattern.split("/"), sub.split("/")
+    p, s = pattern.rstrip("/").split("/"), sub.split("/")
     if len(p) <= len(s) or "**" in p[: len(s)]:
         return None
     if all(fnmatchcase(a, b) for a, b in zip(s, p[: len(s)], strict=True)):
