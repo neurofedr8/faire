@@ -5,7 +5,7 @@
 | Repository | Branches |
 |---|---|
 | sourcedata stream instance | `dev`: everything indexed; pilot items carry a `faire-pilot: true` trailer |
-| standard or derived dataset | `base`: template content, rules, checks and `sourcedata/` pointers; `dev`: accepted data; `pilot`: pilot data, never merged into `dev`; `convert/<sample>` and `convert-pilot/<sample>`: one session under review each |
+| standard or derived dataset | `base`: template content, rules, checks and `sourcedata/` pointers; `dev`: accepted data; `pilot`: pilot data, never merged into `dev`; `convert/<sample>` and `convert-pilot/<sample>`: one session under review each; `gen/<entry>` and `propose/<entry>`: configuration proposed from pilots |
 | superdataset (path `.`) | `dev`: registered datasets and the ma-DMP; `rel/<version>`: a release in preparation; `main`: released versions, tagged |
 
 Upstream changes land on `base` only. The `update` task (`faire run --task update`, planned
@@ -26,7 +26,8 @@ commit, datasets whose template sets `datalad.fake-dates = true` keep fake dates
 and `faire release` refuses to publish one whose history holds a real date.
 
 A merge into `dev` syncs the `accepted` distributions and triggers the `base` pipeline of the
-datasets derived from this one. Pilots do not cascade.
+datasets derived from this one. Pilots do not cascade; a merge into `pilot` runs the proposal
+entries (see below).
 
 ## Preview sessions
 
@@ -48,6 +49,35 @@ session changed, and keeps its results when the source session merges unchanged.
 `completeness` fails with `awaiting merge of <source>` until the source session is merged;
 merging the preview still needs a human approval. Preview sessions trigger nothing
 downstream; datasets derived from a preview dataset follow its `dev`.
+
+## Configuration from pilots
+
+Some checks need configuration learned from pilot data, such as the expected files and sidecar
+values of a protocol. A proposal entry (`faire-propose`, see `docs/rules.md`) runs on `pilot`
+after each pilot merge, and `faire propose`:
+
+- commits its output onto `gen/<entry>`, a branch holding nothing but successive outputs
+  (started from `base`, pushed by faire only);
+- merges `gen/<entry>` into `propose/<entry>` (started from `base` when absent) and opens a draft
+  pull request into `base`. Nothing is pushed when the output did not change.
+
+The merge applies only what changed since the last generated output, so manual edits made on
+`base` or on the proposal branch are kept. When an edit and the new output change the same
+lines, the job fails naming the files and leaves `propose/<entry>` unchanged: merge
+`gen/<entry>` into it by hand and resolve in the pull request. The tool must write stable
+output (key order, formatting) for edits to survive.
+
+Once the proposal is merged, `update` brings the configuration to every open session, whose
+checks run again. Checks configured by pilots (`faire-config` under a proposal path) do not
+apply while their configuration is absent, and are advisory on `convert-pilot/*`.
+
+**Use as pilot.** When there is no pilot session for a new scanner, a regular session can
+provide it: its settled pipeline offers a manual `use-as-pilot` job (`faire merge --pilot`),
+available once every blocking check passed except those configured by pilots. It merges the
+session into `pilot` without approval, recording who ran it in a `faire-pilot-by` trailer, and
+leaves the session and its pull request open. The proposal follows; once merged into `base`,
+the session is checked again and merged into `dev` as usual. `pilot` is still never merged
+into `dev`.
 
 ## Stages
 

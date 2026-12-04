@@ -53,13 +53,38 @@ sample's source data changing.
     faire-stage = collection        ; multi-valued: collection, accepted, release
     faire-cmd = check .
     faire-input = sub-{subject}/ses-{session}/**   ; optional: content to retrieve first
+    faire-config = .forbids         ; optional, multi-valued: paths the check needs
 ```
+
+A check applies only when every `faire-config` path exists on the branch and, on a session,
+when one of its `faire-input` patterns matches a file of the sample. `faire plan` plans no job
+for a check that does not apply and reports it with the reason on stderr; `faire test` lists it
+as `not applicable`. A template can thus ship a check that stays dormant until its
+configuration is added, or that runs only on sessions with the data it reads. A check for a
+modality the study never acquires is better left out of the template by its copier conditions.
 
 A check runs its `cmdexec` directly (no run record) and must leave the dataset unchanged; a
 check that modifies a file fails. A failing blocking check makes `faire test` exit non-zero;
 an advisory one only warns. Checks see the environment variables `FAIRE_STAGE`,
 `FAIRE_SAMPLE` and `FAIRE_WAIVED` (output patterns of streams a reviewer declared missing or
 partial, one per line).
+
+## Proposal entries
+
+```ini
+[datalad "containers.forbids-init"]
+    image = code/containers/images/forbids.sif
+    cmdexec = {img} {cmd}
+    faire-propose = .forbids        ; multi-valued: the only paths it may write
+    faire-cmd = init . --scanner-specific
+```
+
+A proposal entry derives configuration from the accepted pilots: `faire propose` runs it on
+`pilot` after each pilot merge and proposes its output to `base` (see "Configuration from
+pilots" in `docs/lifecycle.md`). It fails when the command writes outside its declared paths.
+Two entries may not declare overlapping paths. A check whose `faire-config` lies under a
+proposal entry's path is *configured by pilots*: advisory on pilot sessions, and outside the
+gate of using a session as pilot.
 
 ## Branches
 
@@ -78,9 +103,9 @@ executes the child pipeline it renders. The branch decides:
 |---|---|
 | `base` | `faire run --task update`: sources to their `dev` heads on `base`, `base` merged into `dev`, `pilot` and every open session, sessions opened (with draft pull requests) for new samples |
 | `dev` | `faire sync --stage accepted` when the dataset has accepted distributions; trigger the `base` pipeline of each dataset derived from this one (from the ma-DMP the dataset tracks in `.faire/dmp.json`) |
-| `pilot` | nothing: pilots are not distributed and do not cascade to derived datasets |
+| `pilot` | `faire propose` when the dataset has proposal entries; pilots are not distributed and do not cascade to derived datasets |
 | session, tasks due | `faire run --task <id>` per task (parallel, ordered by `faire-after`), then `faire status --next-wave` |
-| session, nothing due | `faire test` per check, including `completeness`, and a manual `faire mark <stream>=missing` job per pending stream |
+| session, nothing due | `faire test` per applicable check, including `completeness`, a manual `faire mark <stream>=missing` job per pending stream, the manual `faire merge`, and, with proposal entries, a manual `faire merge --pilot` on `convert/*` |
 
 ```
 faire plan                       # due tasks of the session as JSON

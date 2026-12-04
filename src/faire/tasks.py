@@ -13,7 +13,7 @@ import os
 import posixpath
 import re
 import subprocess
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -23,7 +23,7 @@ from datalad.runner.exception import CommandError
 from faire import remotes
 from faire.branches import checkout_sources
 from faire.containers import entries, get_image
-from faire.rules import Check, expand, load
+from faire.rules import Check, configured, expand, load, proposals
 from faire.state import (
     BASE,
     TRAILER_RULE,
@@ -251,6 +251,7 @@ class CheckResult:
     passed: bool
     output: str
     modified: list[str]
+    applies: bool = True
 
 
 def _status(ds: Dataset) -> set[str]:
@@ -258,21 +259,40 @@ def _status(ds: Dataset) -> set[str]:
     return set(filter(None, out.splitlines()))
 
 
-def _command(ds: Dataset, check: Check, entities: dict[str, str]) -> str:
-    props = entries(ds)[check.name]
+def command(ds: Dataset, name: str, cmd: str, entities: dict[str, str]) -> str:
+    """The shell command of container entry ``name`` running ``cmd`` (no run record)."""
+    props = entries(ds)[name]
     image = props["image"]
     cmdexec = props.get("cmdexec", "{cmd}")
     image_ds = Path(ds.path)
-    values = {"img": image, "cmd": expand(check.cmd, entities),
+    values = {"img": image, "cmd": expand(cmd, entities),
               "img_dspath": str(image_ds), "img_dirpath": str(Path(image).parent),
               "python": "python3"}
     return re.sub(r"\{(img|cmd|img_dspath|img_dirpath|python)\}",
                   lambda m: values[m.group(1)], cmdexec)
 
 
+def _matches(ds: Dataset, patterns: list[str]) -> list[str]:
+    ensure_subdatasets(ds, patterns)
+    return [p for pat in patterns
+            for p in glob.glob(str(Path(ds.path) / pat), recursive=True)]
+
+
+def not_applicable(ds: Dataset, check: Check, entities: dict[str, str]) -> str | None:
+    """Why ``check`` does not apply on the checked-out branch (None when it applies): a
+    ``faire-config`` path is absent, or, for a sample, none of its inputs match."""
+    for path in check.config:
+        if not _matches(ds, [expand(path, entities)]):
+            return f"{path} absent"
+    if check.inputs and entities and not _matches(ds, [expand(p, entities)
+                                                       for p in check.inputs]):
+        return "no input of the sample"
+    return None
+
+
 def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | None = None,
                waived: tuple[str, ...] = ()) -> list[CheckResult]:
-    """Run the checks of ``stage``; a check must leave the worktree unchanged."""
+    """Run the checks of ``stage`` that apply; a check must leave the worktree unchanged."""
     _, checks = load(ds)
     checkout_sources(ds)
     selected = [c for c in checks.values() if stage in c.stages and (only in (None, c.name))]
@@ -281,19 +301,21 @@ def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | N
     entities = parse_label(sample) if sample else {}
     results = []
     for check in selected:
+        reason = not_applicable(ds, check, entities)
+        if reason:
+            results.append(CheckResult(check.name, check.blocking, True,
+                                       reason, [], applies=False))
+            continue
         get_image(ds, check.name)
         if check.inputs and sample:
-            patterns = [expand(p, entities) for p in check.inputs]
-            ensure_subdatasets(ds, patterns)
-            paths = [p for pat in patterns for p in glob.glob(str(Path(ds.path) / pat),
-                                                              recursive=True)]
+            paths = _matches(ds, [expand(p, entities) for p in check.inputs])
             if paths:
                 ds.get(paths, result_renderer="disabled")
         before = _status(ds)
         env = {**os.environ, "FAIRE_WAIVED": "\n".join(waived), "FAIRE_SAMPLE": sample or "",
                "FAIRE_STAGE": stage}
-        proc = subprocess.run(_command(ds, check, entities), shell=True, cwd=ds.path, env=env,
-                              capture_output=True, text=True)
+        proc = subprocess.run(command(ds, check.name, check.cmd, entities), shell=True,
+                              cwd=ds.path, env=env, capture_output=True, text=True)
         modified = sorted(_status(ds) - before)
         results.append(CheckResult(check.name, check.blocking,
                                    proc.returncode == 0 and not modified,
@@ -301,9 +323,19 @@ def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | N
     return results
 
 
-def check_list(ds: Dataset, stage: str) -> list[Check]:
+def check_list(ds: Dataset, stage: str, sample: str | None = None
+               ) -> tuple[list[Check], list[tuple[str, str]]]:
+    """Checks of ``stage`` that apply on the branch, and (name, reason) of those that do not."""
     _, checks = load(ds)
-    return [c for c in checks.values() if stage in c.stages]
+    entities = parse_label(sample) if sample else {}
+    out, skipped = [], []
+    for check in (c for c in checks.values() if stage in c.stages):
+        reason = not_applicable(ds, check, entities)
+        if reason:
+            skipped.append((check.name, reason))
+        else:
+            out.append(check)
+    return out, skipped
 
 
 # -- CI rendering --------------------------------------------------------------------------
@@ -336,20 +368,25 @@ class Pipeline:
     """What a CI pipeline does on one branch."""
 
     jobs: list[tuple[str, str]] = field(default_factory=list)  # (name, command), run first
+    job_runners: dict[str, str] = field(default_factory=dict)  # job name -> runner tag
     tasks: list[Task] = field(default_factory=list)  # then tasks, followed by status
     checks: list[Check] = field(default_factory=list)  # only on a settled session branch
     stage: str = "collection"
     pending: tuple[str, ...] = ()  # streams a reviewer may declare absent
     downstream: tuple[str, ...] = ()  # repositories whose base is triggered
     merge: bool = False  # a manual `faire merge` once the blocking checks passed
+    # a manual `faire merge --pilot` once the blocking checks but these passed
+    pilot_gate_excludes: tuple[str, ...] | None = None
+    skipped: tuple[tuple[str, str], ...] = ()  # checks that do not apply, with the reason
 
 
 def pipeline(ds: Dataset, branch: str, stage: str = "collection",
              downstream: tuple[str, ...] = (), sync: bool = False,
              superdataset: bool = False, previews: tuple[str, ...] = ()) -> Pipeline:
     """The pipeline of ``branch``: ``update`` on ``base``; sync and downstream triggers on
-    ``dev`` (pilots do not cascade); tasks then status, or checks, a manual merge and the
-    ``previews`` triggers when nothing is due, on a session branch; release on the
+    ``dev`` (pilots do not cascade); ``faire propose`` on ``pilot`` when the dataset has
+    proposal entries; tasks then status, or the applicable checks, a manual merge (and use as
+    pilot) and the ``previews`` triggers when nothing is due, on a session branch; release on the
     superdataset's ``rel/*`` and tagging on its ``main``; nothing elsewhere."""
     from faire import lifecycle as L
 
@@ -363,19 +400,34 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
     if branch == "dev":
         jobs = [("sync-accepted", "faire sync --stage accepted")] if sync else []
         return Pipeline(jobs=jobs, downstream=downstream)
+    if branch == "pilot":
+        found = proposals(ds)
+        runners = [e.runner for e in found.values() if e.runner]
+        return Pipeline(jobs=[("propose", "faire propose")] if found else [],
+                        job_runners={"propose": runners[0]} if runners else {})
     label = sample_of(branch)
     if label is None:
         return Pipeline()
     found = plan(ds, branch)
     if found:
         return Pipeline(tasks=found)
-    checks = check_list(ds, stage)
+    checks, skipped = check_list(ds, stage, label)
     pending: tuple[str, ...] = ()
+    gate: tuple[str, ...] | None = None
     if stage == "collection":
         checks = [Check(L.COMPLETENESS, True, ("collection",), ""), *checks]
         pending = tuple(s for s, v in L.compute(ds, label, branch).items() if v == L.PENDING)
+        entries_ = proposals(ds)
+        if entries_:
+            # checks configured by pilots: advisory on a pilot session, which brings a new
+            # protocol; outside the gate of using a regular session as pilot
+            own = tuple(c.name for c in checks if configured(c, entries_))
+            if branch.startswith("convert-pilot/"):
+                checks = [replace(c, blocking=False) if c.name in own else c for c in checks]
+            else:
+                gate = own
     return Pipeline(checks=checks, stage=stage, pending=pending, merge=True,
-                    downstream=previews)
+                    downstream=previews, pilot_gate_excludes=gate, skipped=tuple(skipped))
 
 
 def downstream_paths(project_path: str, own: str, targets: list[str]) -> tuple[str, ...]:
@@ -395,6 +447,8 @@ def render_gitlab(p: Pipeline) -> str:
     }
     for name, command in p.jobs:
         jobs[_job("", name)] = {"stage": "jobs", "script": [command]}
+        if name in p.job_runners:
+            jobs[_job("", name)]["tags"] = [p.job_runners[name]]
     for t in p.tasks:
         job: dict = {"stage": "tasks", "script": [f"faire run --task '{t.id}'"],
                      "needs": [_job("task-", a) for a in t.after]}
@@ -421,6 +475,13 @@ def render_gitlab(p: Pipeline) -> str:
             "needs": [_job("check-", c.name) for c in p.checks if c.blocking],
             "when": "manual", "allow_failure": True,
         }
+    if p.pilot_gate_excludes is not None:  # same condition, but configured checks
+        jobs["use-as-pilot"] = {
+            "stage": "merge", "script": ["faire merge --pilot"],
+            "needs": [_job("check-", c.name) for c in p.checks
+                      if c.blocking and c.name not in p.pilot_gate_excludes],
+            "when": "manual", "allow_failure": True,
+        }
     for path in p.downstream:
         jobs[_job("trigger-", path)] = {"stage": "downstream", "inherit": {"default": False},
                                         "trigger": {"project": path, "branch": BASE}}
@@ -431,15 +492,19 @@ def render_gitlab(p: Pipeline) -> str:
 
 def render_github(p: Pipeline) -> str:
     """Inputs for a GitHub Actions workflow: plain jobs, one task matrix per dependency level,
-    a check matrix, pending streams and downstream repositories."""
+    a check matrix, pending streams, the checks gating use as pilot (None: not offered) and
+    downstream repositories."""
     return json.dumps({
-        "jobs": [{"name": n, "run": c} for n, c in p.jobs],
+        "jobs": [{"name": n, "run": c, **({"runner": p.job_runners[n]} if n in p.job_runners
+                                         else {})} for n, c in p.jobs],
         "levels": [{"include": [{"task": t.id, "runner": t.runner or "ubuntu-latest"}
                                 for t in level]} for level in levels(p.tasks)],
         "status": bool(p.tasks),
         "checks": {"include": [{"check": c.name, "blocking": c.blocking} for c in p.checks]},
         "pending": list(p.pending),
         "merge": p.merge,
+        "use_as_pilot": None if p.pilot_gate_excludes is None else [
+            c.name for c in p.checks if c.blocking and c.name not in p.pilot_gate_excludes],
         "downstream": list(p.downstream),
     }, indent=1)
 

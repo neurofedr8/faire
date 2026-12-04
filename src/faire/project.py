@@ -37,8 +37,9 @@ EARLY_STAGES = ("collection", "accepted")
 DATASET_BRANCHES = ("base", "dev", "pilot")  # the first is the default branch
 STREAM_BRANCHES = ("dev",)
 SUPERDATASET_BRANCHES = ("dev", "main")
-PROTECTED = ("base", "dev", "pilot", "convert/*", "convert-pilot/*")
-MERGED_BY_FAIRE = ("dev", "pilot")  # session targets: no merge through the platform
+PROTECTED = ("base", "dev", "pilot", "convert/*", "convert-pilot/*", "gen/*")
+# no merge through the platform: session targets, and generated proposals (pushed by faire)
+MERGED_BY_FAIRE = ("dev", "pilot", "gen/*")
 SUPERDATASET_PROTECTED = ("dev", "main", "rel/*")
 
 

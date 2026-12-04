@@ -16,6 +16,9 @@ import csv
 import io
 import json
 import os
+import shutil
+import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,7 +27,7 @@ from datalad.runner.exception import CommandError
 
 from faire.branches import bump_source, checkout_sources
 from faire.project import DMP_COPY
-from faire.rules import expand, load
+from faire.rules import expand, load, proposals
 from faire.state import (
     BASE,
     TRAILER_PILOT,
@@ -39,7 +42,7 @@ from faire.state import (
     sample_of,
     tree,
 )
-from faire.tasks import active_branch, publish
+from faire.tasks import _status, active_branch, command, publish
 
 PRESENT, PENDING, PARTIAL, MISSING = "present", "pending", "partial", "missing"
 WAIVED = (PARTIAL, MISSING)
@@ -574,14 +577,18 @@ def update(ds: Dataset, platform=None, repository=None) -> list[str]:
 
 
 def merge_session(ds: Dataset, platform, repository, checked: str | None = None,
-                  checks_pass=None) -> str:
+                  checks_pass=None, pilot: bool = False) -> str:
     """Merge the session branch into its target once its pull request is approved.
 
     ``checked`` is the commit whose blocking checks passed (the CI pipeline's commit); the
     session branch on origin must still be there. Without it (outside CI), the local branch
     must match origin and ``checks_pass()`` runs the blocking checks. faire makes the merge
     commit, so it follows the dataset's date settings. The session branch is then deleted;
-    the clone is left on the target."""
+    the clone is left on the target.
+
+    With ``pilot``, a ``convert/*`` session is used as pilot: merged into ``pilot`` without
+    approval, recording who ran it, and left open (the checks gating it exclude those a
+    proposal entry configures)."""
     branch = active_branch(ds)
     if sample_of(branch) is None:
         raise LifecycleError(f"{branch!r} is not a session branch")
@@ -590,9 +597,15 @@ def merge_session(ds: Dataset, platform, repository, checked: str | None = None,
              if (pr.source, pr.target) == (branch, target)]
     if not found:
         raise LifecycleError(f"no open pull request from {branch} into {target}")
-    approvers = platform.approvers(repository, found[0].number)
-    if not approvers:
-        raise LifecycleError(f"pull request {found[0].number} has no human approval")
+    if pilot:
+        if target != "dev":
+            raise LifecycleError(f"{branch} is already a pilot session")
+        target, trailers = "pilot", [f"faire-pilot-by: {reviewer()}"]
+    else:
+        approvers = platform.approvers(repository, found[0].number)
+        if not approvers:
+            raise LifecycleError(f"pull request {found[0].number} has no human approval")
+        trailers = [f"faire-approved-by: {a}" for a in approvers]
     _fetch(ds)
     head = git(ds, "rev-parse", f"refs/remotes/origin/{branch}").strip()
     if checked is None:
@@ -602,8 +615,7 @@ def merge_session(ds: Dataset, platform, repository, checked: str | None = None,
             raise LifecycleError("blocking checks fail")
     elif head != checked:
         raise LifecycleError(f"{branch} moved past the checked commit {checked[:8]}")
-    message = (f"faire: merge {branch} into {target}\n\n"
-               + "\n".join(f"faire-approved-by: {a}" for a in approvers))
+    message = f"faire: merge {branch} into {target}\n\n" + "\n".join(trailers)
     for attempt in range(UPDATE_RETRIES):
         ds.repo.call_git(["checkout", "-q", "-B", target, f"refs/remotes/origin/{target}"])
         try:
@@ -618,8 +630,110 @@ def merge_session(ds: Dataset, platform, repository, checked: str | None = None,
             if attempt == UPDATE_RETRIES - 1:
                 raise
             _fetch(ds)  # another session was merged first
-    platform.delete_branch(repository, branch)  # the session is closed
+    if not pilot:
+        platform.delete_branch(repository, branch)  # the session is closed
     return target
+
+
+# -- configuration proposals ---------------------------------------------------------------
+
+
+GENERATED, PROPOSED = "gen/", "propose/"
+
+
+def propose(ds: Dataset, platform, repository) -> list[str]:
+    """Run each proposal entry on ``pilot`` and propose its output to ``base``.
+
+    The output is committed onto ``gen/<entry>`` (from ``base`` at first, then on top of its
+    previous commit, with no other change), which is merged into ``propose/<entry>`` (from
+    ``base`` when absent) with a draft pull request into ``base``. The merge applies only what
+    changed since the last generated commit, keeping manual edits made on ``base`` or on the
+    proposal branch; when it conflicts, ``gen/<entry>`` alone is pushed and this fails."""
+    from faire.containers import get_image
+
+    _fetch(ds)
+    remote = _remote_branches(ds)
+    lines: list[str] = []
+    for entry in proposals(ds).values():
+        ds.repo.call_git(["checkout", "-q", "-f", "-B", "pilot", "refs/remotes/origin/pilot"])
+        get_image(ds, entry.name)
+        before = _status(ds)
+        proc = subprocess.run(command(ds, entry.name, entry.cmd, {}), shell=True, cwd=ds.path,
+                              capture_output=True, text=True)
+        outside = sorted(line[3:] for line in _status(ds) - before
+                         if not any(_inside(line[3:].strip('"'), p) for p in entry.paths))
+        if proc.returncode or outside:
+            _discard(ds)
+            raise LifecycleError(
+                f"proposal {entry.name} failed: {(proc.stdout + proc.stderr).strip()}"
+                if proc.returncode else f"proposal {entry.name} wrote outside "
+                f"{', '.join(entry.paths)}: {', '.join(outside)}")
+        with tempfile.TemporaryDirectory() as tmp:
+            for path in entry.paths:  # the output, set aside while switching branches
+                src = ds.pathobj / path
+                if src.is_dir():
+                    shutil.copytree(src, Path(tmp) / path, symlinks=True)
+                elif src.exists():
+                    (Path(tmp) / path).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, Path(tmp) / path)
+            _discard(ds)
+            gen = GENERATED + entry.name
+            start = f"refs/remotes/origin/{gen if gen in remote else BASE}"
+            ds.repo.call_git(["checkout", "-q", "-B", gen, start])
+            for path in entry.paths:  # the output replaces these paths, nothing else changes
+                dest, out = ds.pathobj / path, Path(tmp) / path
+                if dest.is_dir() and not dest.is_symlink():
+                    shutil.rmtree(dest)
+                elif dest.exists() or dest.is_symlink():
+                    dest.unlink()
+                if out.exists():
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    (shutil.copytree if out.is_dir() else shutil.copy2)(out, dest)
+        ds.repo.call_git(["add", "-A", "--", *entry.paths])
+        if not ds.repo.call_git(["diff", "--cached", "--name-only"]).strip():
+            lines.append(f"{entry.name}: unchanged")
+            continue
+        pilot = git(ds, "rev-parse", "refs/remotes/origin/pilot").strip()
+        ds.repo.commit(f"faire: {entry.name} from pilot {pilot[:8]}\n\n"
+                       f"faire-proposal: {entry.name}")
+        _push(ds, gen, ci=False)
+        lines.append(f"{entry.name}: generated {gen}")
+        lines += _propose_branch(ds, platform, repository, entry.name, remote)
+    return lines
+
+
+def _inside(path: str, root: str) -> bool:
+    path, root = path.rstrip("/"), root.rstrip("/")
+    return path == root or path.startswith(root + "/")
+
+
+def _discard(ds: Dataset) -> None:
+    ds.repo.call_git(["reset", "-q", "--hard"])
+    ds.repo.call_git(["clean", "-q", "-fd"])
+
+
+def _propose_branch(ds: Dataset, platform, repository, name: str, remote: set[str]
+                    ) -> list[str]:
+    gen, branch = GENERATED + name, PROPOSED + name
+    start = f"refs/remotes/origin/{branch if branch in remote else BASE}"
+    ds.repo.call_git(["checkout", "-q", "-B", branch, start])
+    before = ds.repo.get_hexsha()
+    try:
+        ds.repo.call_git(["merge", "-q", "--no-ff", "-m", f"faire: merge {gen}", gen])
+    except CommandError as exc:
+        conflicts = ds.repo.call_git(["diff", "--name-only", "--diff-filter=U"]).split()
+        ds.repo.call_git(["merge", "--abort"])
+        raise LifecycleError(
+            f"{gen} conflicts with {branch} on {', '.join(conflicts) or exc}: merge it into "
+            f"{branch} and resolve in the pull request") from exc
+    if ds.repo.get_hexsha() == before:
+        return [f"{name}: {branch} already has {gen}"]
+    _push(ds, branch, ci=False)
+    if platform is not None:
+        platform.ensure_pull_request(
+            repository, branch, BASE, f"Configuration from pilots: {name}",
+            f"Output of `{name}` on `pilot`; edit here before merging if needed.", draft=True)
+    return [f"{name}: proposed on {branch}"]
 
 
 def reviewer() -> str:

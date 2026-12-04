@@ -28,5 +28,6 @@
  },
  "pending": [],
  "merge": false,
+ "use_as_pilot": null,
  "downstream": []
 }

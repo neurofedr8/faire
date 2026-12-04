@@ -69,7 +69,8 @@ class CI:
         result = CliRunner().invoke(cli.main, shlex.split(command)[1:])
         if result.exception and not isinstance(result.exception, SystemExit):
             raise result.exception
-        return result.exit_code, result.output
+        # on success, stdout alone: `faire plan` reports checks that do not apply on stderr
+        return result.exit_code, result.stdout if result.exit_code == 0 else result.output
 
     def pipeline(self, path: str, branch: str, max_waves: int = 6) -> None:
         """Run the pipelines of ``branch`` until one changes nothing on it."""

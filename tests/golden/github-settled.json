@@ -18,5 +18,6 @@
   "physio"
  ],
  "merge": true,
+ "use_as_pilot": null,
  "downstream": []
 }

@@ -221,6 +221,8 @@ def plan_cmd(dataset_path, ci_render, stage, project_path) -> None:
         pipe = T.pipeline(ds, branch, stage, downstream, sync, superdataset, previews)
     except T.TaskError as exc:
         raise click.ClickException(str(exc)) from exc
+    for name, reason in pipe.skipped:
+        click.echo(f"check {name} not applicable: {reason}", err=True)
     if ci_render == "gitlab":
         click.echo(T.render_gitlab(pipe), nl=False)
     elif ci_render == "github":
@@ -275,10 +277,12 @@ def test_cmd(dataset_path, stage, only) -> None:
         sys.exit(1)
 
 
-def _run_checks(ds, stage: str, only: str | None = None) -> bool:
-    """Run and report the checks of ``stage``; False when a blocking one fails."""
+def _run_checks(ds, stage: str, only: str | None = None, pilot_gate: bool = False) -> bool:
+    """Run and report the checks of ``stage``; False when a blocking one fails (with
+    ``pilot_gate``, one not configured by a proposal entry)."""
     from faire import lifecycle as L
     from faire import tasks as T
+    from faire.rules import configured, load, proposals
     from faire.state import sample_of
 
     sample = sample_of(ds.repo.get_active_branch() or "")
@@ -289,15 +293,18 @@ def _run_checks(ds, stage: str, only: str | None = None) -> bool:
         results.append(T.CheckResult(L.COMPLETENESS, True, ok, text, []))
     if only != L.COMPLETENESS:
         results += T.run_checks(ds, stage, sample, only, waived)
+    found = proposals(ds) if pilot_gate else {}
+    exempt = {c.name for c in load(ds)[1].values() if configured(c, found)}
     failed = False
     for r in results:
-        verdict = "ok" if r.passed else ("FAILED" if r.blocking else "warning")
+        verdict = ("not applicable" if not r.applies
+                   else "ok" if r.passed else "FAILED" if r.blocking else "warning")
         click.echo(f"{r.name}: {verdict}")
         if r.output:
             click.echo("  " + r.output.replace("\n", "\n  "))
         for m in r.modified:
             click.echo(f"  modified the dataset: {m}")
-        failed |= r.blocking and not r.passed
+        failed |= r.blocking and not r.passed and r.name not in exempt
     return not failed
 
 
@@ -377,8 +384,13 @@ def mark_cmd(assignment, dataset_path, by, no_push) -> None:
 
 @main.command("merge")
 @click.option("--dataset", "dataset_path", default=".", type=click.Path(file_okay=False))
-def merge_cmd(dataset_path) -> None:
+@click.option("--pilot", is_flag=True,
+              help="Use the session as pilot: merge it into `pilot` and keep it open.")
+def merge_cmd(dataset_path, pilot) -> None:
     """Merge the current session into its target once its pull request is approved.
+
+    With --pilot, merge a regular session into `pilot` without approval, once the blocking
+    checks other than those a proposal entry configures passed; the session stays open.
 
     In CI, the job runs after the blocking checks of CI_COMMIT_SHA passed; elsewhere the
     checks run first. Needs CI_SERVER_URL, CI_PROJECT_PATH and FAIRE_GITLAB_TOKEN."""
@@ -391,10 +403,33 @@ def merge_cmd(dataset_path) -> None:
     checked = os.environ.get("CI_COMMIT_SHA") or None
     try:
         target = L.merge_session(ds, platform, repo, checked,
-                                 lambda: _run_checks(ds, "collection"))
+                                 lambda: _run_checks(ds, "collection", pilot_gate=pilot),
+                                 pilot=pilot)
     except L.LifecycleError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"merged into {target}")
+
+
+@main.command("propose")
+@click.option("--dataset", "dataset_path", default=".", type=click.Path(file_okay=False))
+def propose_cmd(dataset_path) -> None:
+    """Run the proposal entries on `pilot` and propose their output to `base`.
+
+    Needs CI_SERVER_URL, CI_PROJECT_PATH and FAIRE_GITLAB_TOKEN to open pull requests;
+    without them the branches are pushed only."""
+    from faire import lifecycle as L
+
+    ds = _dataset(dataset_path)
+    try:
+        platform, repo = _platform_from_env()
+    except click.ClickException:
+        platform = repo = None
+    try:
+        lines = L.propose(ds, platform, repo)
+    except L.LifecycleError as exc:
+        raise click.ClickException(str(exc)) from exc
+    for line in lines or ["no proposal entries"]:
+        click.echo(line)
 
 
 @main.command("sync")
