@@ -38,20 +38,23 @@ class GitLabPlatform(Platform):
             raise self._wrap(exc) from exc
 
     def _ensure_group(self, path: str) -> Any:
-        parent = None
-        parts = path.split("/")
-        for i, part in enumerate(parts):
-            group = self._get(self.gl.groups, "/".join(parts[: i + 1]))
-            if group is None:
-                payload: dict[str, Any] = {"name": part, "path": part}
-                if parent is not None:
-                    payload["parent_id"] = parent.id
-                try:
-                    group = self.gl.groups.create(payload)
-                except gle.GitlabError as exc:
-                    raise self._wrap(exc) from exc
-            parent = group
-        return parent
+        # Deepest first: a token restricted to an existing group cannot see its ancestors,
+        # so only walk up through groups that are actually missing.
+        group = self._get(self.gl.groups, path)
+        if group is not None:
+            return group
+        parent_path, _, name = path.rpartition("/")
+        payload: dict[str, Any] = {"name": name, "path": name}
+        if parent_path:
+            payload["parent_id"] = self._ensure_group(parent_path).id
+        try:
+            return self.gl.groups.create(payload)
+        except gle.GitlabError as exc:
+            if "already been taken" in str(exc):
+                raise PlatformError(
+                    f"GitLab: group {path!r} exists but this token cannot see it; "
+                    "use a token with access to it (`api` scope)") from exc
+            raise self._wrap(exc) from exc
 
     def get_repository(self, path: str) -> Repository | None:
         project = self._get(self.gl.projects, path)

@@ -21,7 +21,9 @@ faire init dmp.json --platform gitlab --platform-url https://gitlab.example.org 
 ```
 
 The token needs the `api` scope and the right to create projects and subgroups in the group
-(Maintainer or Owner). Git authenticates with the same token through an in-process credential
+(Maintainer or Owner). The group may already exist, e.g. created by hand to hold a group
+access token: init only creates the subgroups it lacks and never needs to see the group's
+parents. Git authenticates with the same token through an in-process credential
 helper.
 
 `--workdir` holds one working clone per repository. It is disposable: a later run in an empty
