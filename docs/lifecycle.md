@@ -94,7 +94,9 @@ A distribution's `wanted` expression is set as the remote's preferred content, s
 
 `faire index <instance> <directory>` adds received items to one stream instance, given as a
 local clone or a repository URL (cloned once into `--clone`, default `./<repository name>`, and
-reused). It needs nothing else: the ma-DMP copy, the heuristic and the `collection` remotes come
+reused). Each top-level entry of `<directory>` is one item; with `--item`, `<directory>` itself
+is the only item, e.g. the session folder a DICOM receiver such as `storescp` just wrote, indexed
+from its end-of-study trigger. It needs nothing else: the ma-DMP copy, the heuristic and the `collection` remotes come
 from the instance, whose `dev` is first fast-forwarded to `origin`. Items the heuristic
 attributes to another instrument than the instance's are refused. Content goes to the existing
 `collection` remotes (created by `faire init`) before history is pushed to `origin`, over HTTPS

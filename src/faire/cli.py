@@ -102,8 +102,11 @@ def init_cmd(dmp_file, workdir, platform_kind, group, platform_url, dry_run) -> 
 @click.argument("directory", type=click.Path(exists=True, file_okay=False))
 @click.option("--clone", "clone_path", type=click.Path(file_okay=False),
               help="Where a DATASET URL is cloned (default: ./<repository name>).")
+@click.option("--item", "single", is_flag=True,
+              help="DIRECTORY itself is the only item (e.g. the session folder a DICOM "
+                   "receiver just wrote), instead of each of its top-level entries.")
 @click.option("--dry-run", is_flag=True, help="Show the heuristic's decisions only.")
-def index_cmd(dataset, directory, clone_path, dry_run) -> None:
+def index_cmd(dataset, directory, clone_path, single, dry_run) -> None:
     """Add the received files in DIRECTORY to the stream instance DATASET.
 
     DATASET is a local clone or the URL of the instance's repository. Pushing over HTTPS
@@ -131,7 +134,7 @@ def index_cmd(dataset, directory, clone_path, dry_run) -> None:
     try:
         with auth:
             ds = _dataset(str(path)) if local else _clone(url, path)
-            for line in Indexer(ds).index(Path(directory), dry_run=dry_run):
+            for line in Indexer(ds).index(Path(directory), dry_run=dry_run, single=single):
                 click.echo(line)
     except IndexingError as exc:
         raise click.ClickException(str(exc)) from exc

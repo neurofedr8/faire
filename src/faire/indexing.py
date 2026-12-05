@@ -2,8 +2,9 @@
 
 Everything comes from the instance's own clone: the ma-DMP copy, the heuristic
 (``.faire/heuristic.py``) and the ``collection`` remotes. Each top-level entry of the received
-directory is one item; the heuristic says which instrument produced it (it must be the
-instance's), its sample entities, where it goes and whether it is a pilot. Streams have a single
+directory is one item (with ``single``, the directory itself is the only item); the heuristic
+says which instrument produced it (it must be the instance's), its sample entities, where it
+goes and whether it is a pilot. Streams have a single
 ``dev`` branch; a pilot item is committed there with a ``faire-pilot`` trailer.
 """
 
@@ -88,14 +89,18 @@ class Indexer:
             raise IndexingError(f"cannot bring {BRANCH} up to date with origin, nothing "
                                 f"indexed: {exc.stderr or exc}") from exc
 
-    def items(self, directory: Path) -> list[Item]:
-        """The heuristic's decision for every item; fails before any change on a bad one."""
+    def items(self, directory: Path, single: bool = False) -> list[Item]:
+        """The heuristic's decision for every item; fails before any change on a bad one.
+
+        Items are the top-level entries of ``directory``, or ``directory`` itself if ``single``.
+        """
         heuristic = load_heuristic(self.ds)
         order = self.plan.sample_entities
         own = self.unit.instrument.instrument_id
         declared = {i.instrument_id for i in self.stream.instruments}
         out = []
-        for source in sorted(Path(directory).iterdir()):
+        sources = [Path(directory)] if single else sorted(Path(directory).iterdir())
+        for source in sources:
             instrument = heuristic.instrument(source)
             if instrument not in declared:
                 raise IndexingError(
@@ -128,9 +133,9 @@ class Indexer:
         return (f"{item.source.name}: {self.unit.label} {label} -> "
                 f"{item.place}{' (pilot)' if item.pilot else ''}")
 
-    def index(self, directory: Path, dry_run: bool = False) -> list[str]:
+    def index(self, directory: Path, dry_run: bool = False, single: bool = False) -> list[str]:
         """Index every item; return one line per item and per commit."""
-        items = self.items(directory)
+        items = self.items(directory, single)
         lines = [self.describe(i) for i in items]
         if dry_run or not items:
             return lines
