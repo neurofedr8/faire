@@ -3,6 +3,10 @@
 # Fixed: do not edit per dataset. CI variables: FAIRE_IMAGE, an image with faire (or a stock
 # image plus FAIRE_SETUP, shell commands installing it); FAIRE_GITLAB_TOKEN, used to push.
 # before_script is faire.tasks.BEFORE_SCRIPT (see there).
+variables:
+  # a fresh clone per job: a reused build directory keeps installed subdatasets, which a
+  # cancelled job can leave broken. Forwarded to the child pipeline by the trigger job.
+  GIT_STRATEGY: clone
 workflow:
   rules:
   - if: $CI_PIPELINE_SOURCE == "merge_request_event"
