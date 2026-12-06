@@ -60,6 +60,17 @@ A dataset derived from datasets of the plan SHALL declare each source with the s
 - **WHEN** the links form a cycle
 - **THEN** validation fails and lists the datasets in it
 
+### Requirement: Preview datasets
+A dataset with sources in the plan MAY set `faire.preview: true`; it SHALL NOT be set on a stream or on the superdataset.
+
+#### Scenario: QC derivative
+- **WHEN** `mriqc`, derived from `bids`, sets `faire.preview: true`
+- **THEN** validation succeeds
+
+#### Scenario: Not derived
+- **WHEN** a stream sets it
+- **THEN** validation fails and names the dataset
+
 ### Requirement: Instruments
 An instrument or data-capture system producing collected data SHALL be declared with the standard's `technical_resource` on the dataset it feeds, with an instrument identifier and a site in the extension. A dataset declaring instruments is a sourcedata stream, realised as one instance named `<site>_<instrument>` per instrument. A stream SHALL have no sources.
 
