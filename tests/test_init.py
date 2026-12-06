@@ -10,6 +10,7 @@ from faire import project as P
 from faire.cli import main
 from faire.plan import Plan
 from faire.platform.fake import FakePlatform
+from faire.remotes import enforced
 from faire.templates import TemplateError
 from faire.validate import validate
 
@@ -114,9 +115,10 @@ def test_sources_and_stream_instances(shared):
 def test_early_stage_remotes(shared):
     _, _, proj, _ = shared
     bids = Dataset(proj.path("rawdata"))
-    assert bids.repo.get_preferred_content("wanted", "collection-site-storage") == "anything"
+    assert (bids.repo.get_preferred_content("wanted", "collection-site-storage")
+            == enforced("anything"))
     assert (bids.repo.get_preferred_content("wanted", "accepted-shared")
-            == "not metadata=distribution-restrictions=*")
+            == enforced("not metadata=distribution-restrictions=*"))
     fmriprep = Dataset(proj.path("derivatives/fmriprep"))
     assert "accepted-shared" in fmriprep.repo.get_remotes()  # from a file:// URL
     assert (proj.workdir.parent / "shared" / "fmriprep").is_dir()
@@ -241,7 +243,8 @@ def test_new_distribution_and_changed_wanted(created, env):
     assert "create remote collection-site-storage of fmriprep" in report.actions
     assert "set wanted on accepted-shared of bids" in report.actions
     bids = Dataset(proj.path("rawdata"))
-    assert bids.repo.get_preferred_content("wanted", "accepted-shared") == "include=*.json"
+    assert bids.repo.get_preferred_content("wanted", "accepted-shared") == enforced(
+        "include=*.json")
 
 
 def test_non_additive_edits(created, env):

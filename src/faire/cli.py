@@ -105,8 +105,14 @@ def init_cmd(dmp_file, workdir, platform_kind, group, platform_url, dry_run) -> 
 @click.option("--item", "single", is_flag=True,
               help="DIRECTORY itself is the only item (e.g. the session folder a DICOM "
                    "receiver just wrote), instead of each of its top-level entries.")
+@click.option("--subdataset/--no-subdataset", "subdatasets", default=None,
+              help="Each sample is its own dataset with its own platform repository "
+                   "(default: faire.index.subdatasets of the instance).")
+@click.option("--archive/--no-archive", default=None,
+              help="Store each sample as one tar, its files served by datalad-next's "
+                   "archivist (default: faire.index.archive of the instance).")
 @click.option("--dry-run", is_flag=True, help="Show the heuristic's decisions only.")
-def index_cmd(dataset, directory, clone_path, single, dry_run) -> None:
+def index_cmd(dataset, directory, clone_path, single, subdatasets, archive, dry_run) -> None:
     """Add the received files in DIRECTORY to the stream instance DATASET.
 
     DATASET is a local clone or the URL of the instance's repository. Pushing over HTTPS
@@ -134,10 +140,32 @@ def index_cmd(dataset, directory, clone_path, single, dry_run) -> None:
     try:
         with auth:
             ds = _dataset(str(path)) if local else _clone(url, path)
-            for line in Indexer(ds).index(Path(directory), dry_run=dry_run, single=single):
+            indexer = Indexer(ds, subdatasets=subdatasets, archive=archive)
+            if indexer.subdatasets and not dry_run:
+                indexer.platform = _instance_platform(url, token, indexer.unit.logical)
+            for line in indexer.index(Path(directory), dry_run=dry_run, single=single):
                 click.echo(line)
     except IndexingError as exc:
         raise click.ClickException(str(exc)) from exc
+
+
+def _instance_platform(url: str | None, token: str | None, logical: str):
+    """The GitLab platform hosting the instance at ``url``, its group found from the
+    instance's logical path; None without an HTTPS origin or a token."""
+    from urllib.parse import urlsplit
+
+    from faire.platform.gitlab import GitLabPlatform
+    from faire.remotes import repo_path
+
+    if not (url and token and url.startswith("http")):
+        return None
+    path = repo_path(url)
+    if not path.endswith("/" + logical):
+        raise click.ClickException(f"{url} is not at the plan's location of {logical}")
+    parts = urlsplit(url)
+    port = f":{parts.port}" if parts.port else ""
+    return GitLabPlatform(f"{parts.scheme}://{parts.hostname}{port}", token,
+                          path[: -len(logical) - 1])
 
 
 def _repository_name(url: str) -> str:

@@ -56,7 +56,7 @@ Set on the root group:
 | Variable | Purpose |
 |---|---|
 | `FAIRE_GITLAB_TOKEN` | masked; faire pushes, opens merge requests and starts pipelines with it (the job token can do none of these across projects) |
-| `FAIRE_IMAGE` | image running every job: one with faire, DataLad, datalad-container and git-annex, or a stock image plus `FAIRE_SETUP` |
+| `FAIRE_IMAGE` | image running every job: one with faire, DataLad, datalad-container, datalad-next (its `git-annex-remote-archivist` on the `PATH`, for archived samples) and git-annex, or a stock image plus `FAIRE_SETUP` |
 | `FAIRE_SETUP` | optional shell commands run first in every job, e.g. installing faire on `alpine:3` |
 
 Every job checks out the latest head of its branch (jobs of a wave push one after the other),

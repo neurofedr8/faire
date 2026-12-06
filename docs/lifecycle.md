@@ -102,6 +102,27 @@ attributes to another instrument than the instance's are refused. Content goes t
 `collection` remotes (created by `faire init`) before history is pushed to `origin`, over HTTPS
 with `FAIRE_GITLAB_TOKEN` when set.
 
+Two options change how a sample is stored. Their defaults are the instance's committed
+`.datalad/config` keys, set by its template; the flags override them for one run:
+
+| key | flag | effect |
+|---|---|---|
+| `faire.index.subdatasets` | `--[no-]subdataset` | each sample is a subdataset at its place, with its own repository `<instance>-samples/<sample>` on the platform (created by index: needs an HTTPS origin and `FAIRE_GITLAB_TOKEN`), or else in the first RIA collection store, and its own location in each collection remote: RIA by dataset id, S3 prefix and plain path `<instance>-samples/<sample>`. Other remote kinds are refused. |
+| `faire.index.archive` | `--[no-]archive` | a sample's files are packed into one reproducible `archives/<sample>.tar` (in its subdataset, or in the instance); each file is registered as a member of it in the `archivist` special remote (datalad-next), so only the tar is stored. New files of an archived sample are refused. |
+
+```ini
+[faire "index"]
+	subdatasets = true
+	archive = true
+```
+
+A sample indexed one way cannot be extended the other way (files versus subdataset). faire sets
+every remote's preferred content to its distribution's `wanted` and `not copies=faire-archive:1`,
+so archived files are never stored separately, at any stage. Getting an archived file fetches
+its whole tar: `FAIRE_IMAGE` needs `git-annex-remote-archivist` (installed with datalad-next). A
+rule input may end at a sample subdataset (`sourcedata/dicoms/*/sub-{subject}/ses-{session}`):
+`{inputs}` is then that one folder.
+
 ## Release
 
 1. Create `rel/<version>` from the superdataset's `dev`. Its pipeline runs `faire release`:

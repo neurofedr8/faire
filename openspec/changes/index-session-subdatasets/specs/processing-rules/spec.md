@@ -14,9 +14,9 @@ A task is a rule applied to one sample. It SHALL be due when its inputs exist at
 - **THEN** `bidsphysio` is due
 
 #### Scenario: Other samples arrived
-- **WHEN** the `sourcedata/dicoms` pointer moves only because another session was indexed
-- **THEN** no rule of this session is due
+- **WHEN** the `sourcedata/dicoms` pointer moves only because another sample was indexed
+- **THEN** no rule of this sample is due
 
-#### Scenario: Session subdataset as input
+#### Scenario: Sample subdataset as input
 - **WHEN** a rule's input is `sourcedata/dicoms/*/sub-{subject}/ses-{session}`, a subdataset of the instance
 - **THEN** the rule is due once it exists, and `{inputs}` is that one folder
