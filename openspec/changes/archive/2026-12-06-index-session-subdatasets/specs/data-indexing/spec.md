@@ -60,7 +60,7 @@ faire SHALL set the preferred content of a stream's remotes to the ma-DMP's `wan
 ## MODIFIED Requirements
 
 ### Requirement: Content before history
-Annexed content SHALL be pushed to the stream's `collection` remotes before its history is pushed, so a pushed commit never references unavailable content. With sample subdatasets, the subdataset's content and history SHALL be pushed before the instance's commit registering it.
+Annexed content SHALL be pushed to the stream's `collection` remotes before the instance's history is pushed, so a pushed commit never references unavailable content. With sample subdatasets, the subdataset's content and history SHALL be pushed before the instance's commit registering it.
 
 #### Scenario: Storage failure
 - **WHEN** the content push fails
