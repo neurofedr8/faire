@@ -248,9 +248,11 @@ def plan_cmd(dataset_path, ci_render, stage, project_path) -> None:
         downstream = paths(plan.derived_from(unit.dataset.id))
         previews = paths(plan.previews_of(unit.dataset.id))
         sync = bool(unit.dataset.distributions_at("accepted"))
+    from faire.rules import RuleError
+
     try:
         pipe = T.pipeline(ds, branch, stage, downstream, sync, superdataset, previews)
-    except T.TaskError as exc:
+    except (T.TaskError, RuleError) as exc:
         raise click.ClickException(str(exc)) from exc
     for name, reason in pipe.skipped:
         click.echo(f"check {name} not applicable: {reason}", err=True)
@@ -357,6 +359,36 @@ def _platform_from_env():
         raise click.ClickException("needs CI_SERVER_URL, CI_PROJECT_PATH and FAIRE_GITLAB_TOKEN")
     platform = GitLabPlatform(url, token, path.rsplit("/", 1)[0])
     return platform, platform.get_repository(path)
+
+
+@main.command("report")
+@click.option("--dataset", "dataset_path", default=".", type=click.Path(file_okay=False))
+@click.option("--task", "task_id", help="Task id whose job ended.")
+@click.option("--check", "check", help="Check whose job ended.")
+def report_cmd(dataset_path, task_id, check) -> None:
+    """After a task or check job (CI ``after_script``): give annexed artifacts their content
+    and link the reports in the faire comment of the session's pull request.
+
+    Reads CI_JOB_STATUS and CI_JOB_URL; links need CI_SERVER_URL, CI_PROJECT_PATH and
+    FAIRE_GITLAB_TOKEN."""
+    import os
+
+    from faire import reports as R
+
+    if bool(task_id) == bool(check):
+        raise click.UsageError("give either --task or --check")
+    ds = _dataset(dataset_path)
+    try:
+        platform, repo = _platform_from_env()
+    except click.ClickException:
+        platform = repo = None
+    kind, ident = ("task", task_id) if task_id else ("check", check)
+    try:
+        for line in R.report(ds, kind, ident, os.environ.get("CI_JOB_STATUS", "unknown"),
+                             os.environ.get("CI_JOB_URL", ""), platform, repo):
+            click.echo(line)
+    except R.ReportError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @main.command("status")

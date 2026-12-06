@@ -69,6 +69,27 @@ an advisory one only warns. Checks see the environment variables `FAIRE_STAGE`,
 `FAIRE_SAMPLE` and `FAIRE_WAIVED` (output patterns of streams a reviewer declared missing or
 partial, one per line).
 
+## Reports
+
+Rules and checks may publish files of their job as CI artifacts, and link some of them from the
+session's pull request:
+
+```ini
+[datalad "containers.mriqc"]
+    faire-artifact = sub-{subject}_ses-{session}_*.html   ; multi-valued
+    faire-artifact = sub-{subject}/figures
+    faire-artifact-when = always                          ; on_success (default), on_failure
+    faire-report = sub-{subject}_ses-{session}_*.html     ; multi-valued, among the artifacts
+```
+
+The job collects the files `faire-artifact` matches for its sample, when its outcome fits
+`faire-artifact-when` (`always` suits a test whose detailed report matters most when it
+fails). After the job's script, `faire report` replaces annexed files among them by their
+content (the commit keeps them annexed) and sets the entry's line in faire's comment on the
+pull request: the job's outcome and links to the `faire-report` files. A rerun replaces the
+line. A `faire-report` pattern no `faire-artifact` pattern covers is refused. A check may write
+its artifacts: they do not count as modifying the dataset.
+
 ## Proposal entries
 
 ```ini

@@ -13,9 +13,10 @@
 ## Decisions
 
 - **Paths expanded at render time.** A task or check job is for one sample, so `faire plan --ci-render gitlab` expands entities into `artifacts:paths`; GitLab's globs match faire's (`*` in a segment, `**` across). No staging directory. `faire-artifact-when` maps to `artifacts:when`; `access: developer`; `expire_in` from a site variable with a default.
-- **Unlocked in place.** After publishing, `faire run --task` unlocks (DataLad) the files matching its artifact patterns, so the runner archives content; the ephemeral clone stays dirty. A failed task leaves its outputs as plain uncommitted files, collected as they are. Check outputs are plain files already.
+- **`faire report` in `after_script`.** Rendered for every job with artifacts; GitLab runs it whatever the script's outcome (`CI_JOB_STATUS`), before collecting artifacts. It unlocks (DataLad) the annexed files matching the artifact patterns, so the runner archives content (the ephemeral clone stays dirty; the task already pushed), then records the report line. A failed task leaves its outputs as plain uncommitted files, collected as they are. Check outputs are plain files already.
 - **One faire comment, edited.** The comment carries a marker; each line is `<entry>: <outcome>` with links `$CI_JOB_URL/artifacts/file/<path>` (known before upload). A job replaces its own line, then reads the comment back and retries after a random wait if its line is missing: the platform has no conditional update. A comment over the description: it belongs to faire alone. Rejected: GitLab `expose_as` (no globs, at most 10 per merge request, likely not shown from child pipelines); serialising jobs with `resource_group` (blocks whole jobs).
-- **Adapter:** `job_artifact_url(...)`-style link built from the job URL, `find_comment(repo, number, marker)` and `edit_comment(...)`; GitLab and fake implementations.
+- **Adapter:** `comment` returns the comment id; `comments` (the automation identity's own), `edit_comment`, `delete_comment`; GitLab and fake. Links are built from `CI_JOB_URL`. Comments created concurrently are merged into the oldest and the others deleted.
+- **Checks may write their artifacts:** files matching a check's `faire-artifact` patterns are not modifications of the dataset.
 - **Template only.** Reports follow the project's access: the platform is for curation, its members are cleared for them. The ma-DMP does not govern them.
 
 ## Risks / Trade-offs

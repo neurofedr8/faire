@@ -58,6 +58,7 @@ Set on the root group:
 | `FAIRE_GITLAB_TOKEN` | masked; faire pushes, opens merge requests and starts pipelines with it (the job token can do none of these across projects) |
 | `FAIRE_IMAGE` | image running every job: one with faire, DataLad, datalad-container, datalad-next (its `git-annex-remote-archivist` on the `PATH`, for archived samples) and git-annex, or a stock image plus `FAIRE_SETUP` |
 | `FAIRE_SETUP` | optional shell commands run first in every job, e.g. installing faire on `alpine:3` |
+| `FAIRE_ARTIFACTS_EXPIRE` | optional: how long report artifacts are kept (`expire_in`, default `30 days`) |
 
 Every job checks out the latest head of its branch (jobs of a wave push one after the other),
 resets `origin` to the project URL and removes the runner's `insteadOf` rules that rewrite
@@ -71,8 +72,14 @@ pushes to `base`, `dev` and `pilot`, tags, and pushes to release repositories on
 server. Pushes that end a wave, open or update a session, or record a release start one.
 
 A downstream trigger job runs as the user who started the pipeline, who needs the Developer
-role on the downstream project. Approval rules need a paid tier; on the free tier faire skips
-them and merging relies on the passing pipeline and the reviewer.
+role on the downstream project. faire sets no GitLab approval rules (a paid feature): `faire
+merge` checks the approval itself, so it is required on every tier.
+
+Report artifacts (`faire-artifact`, see `docs/rules.md`) are readable by project members with
+the Developer role or above (`artifacts:access: developer`). The links faire posts on merge
+requests open `.../-/jobs/<id>/artifacts/file/<path>`: for HTML reports to display rather than
+download, the instance must serve those file types inline (GitLab Pages, or a web server
+rule); a report's relative links to other artifact files then resolve too.
 
 Release distributions may be GitLab projects (`https://<server>/<path>.git`): faire creates
 them on first use. They carry git only, so their `wanted` content must live in git.

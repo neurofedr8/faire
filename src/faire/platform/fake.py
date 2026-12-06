@@ -20,7 +20,7 @@ class FakeRepo:
     unmergeable: set[str] = field(default_factory=set)  # merged only by faire
     variables: dict[str, str] = field(default_factory=dict)
     pull_requests: list[PullRequest] = field(default_factory=list)
-    comments: list[tuple[int, str]] = field(default_factory=list)
+    comments: dict[int, tuple[int, str]] = field(default_factory=dict)  # id -> (number, body)
     merged: set[int] = field(default_factory=set)
     approved: dict[int, list[str]] = field(default_factory=dict)
     opened_empty: dict[int, str] = field(default_factory=dict)  # source head, if in target
@@ -29,6 +29,7 @@ class FakeRepo:
 
 class FakePlatform(Platform):
     name = "fake"
+    automation = "faire"  # the user faire acts as; its approvals do not count
 
     def __init__(self, root: str | Path, group: str = "lab/study", subgroups: bool = True):
         super().__init__(group)
@@ -127,15 +128,31 @@ class FakePlatform(Platform):
     def close_pull_request(self, repo: Repository, number: int) -> None:
         self.entry(repo).closed.add(number)
 
-    def comment(self, repo: Repository, number: int, body: str) -> None:
-        self.entry(repo).comments.append((number, body))
+    def comment(self, repo: Repository, number: int, body: str) -> int:
+        comments = self.entry(repo).comments
+        cid = max(comments, default=0) + 1
+        comments[cid] = (number, body)
+        return cid
+
+    def comments(self, repo: Repository, number: int) -> list[tuple[int, str]]:
+        return [(cid, body) for cid, (n, body) in self.entry(repo).comments.items()
+                if n == number]
+
+    def edit_comment(self, repo: Repository, number: int, comment_id: int, body: str) -> None:
+        comments = self.entry(repo).comments
+        if comment_id not in comments:
+            raise PlatformError(f"no comment {comment_id}")
+        comments[comment_id] = (number, body)
+
+    def delete_comment(self, repo: Repository, number: int, comment_id: int) -> None:
+        self.entry(repo).comments.pop(comment_id, None)
 
     def delete_branch(self, repo: Repository, branch: str) -> None:
         self.open_pull_requests(repo)  # a forge records merges before the branch goes
         GitRepo(self.entry(repo).repo.url).call_git(["update-ref", "-d", f"refs/heads/{branch}"])
 
     def approvers(self, repo: Repository, number: int) -> list[str]:
-        return list(self.entry(repo).approved.get(number, []))
+        return [u for u in self.entry(repo).approved.get(number, []) if u != self.automation]
 
     def approve(self, repo: Repository, number: int, user: str) -> None:
         """What a reviewer does on the platform."""

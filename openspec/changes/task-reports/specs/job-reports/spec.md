@@ -10,7 +10,7 @@ A container entry MAY declare `faire-artifact` and `faire-report` patterns with 
 - **THEN** `faire plan` fails naming the entry and the pattern
 
 ### Requirement: Job artifacts
-A rendered task or check job of an entry with `faire-artifact` SHALL collect, as job artifacts, the files its patterns match for the job's sample, when the job's outcome fits `faire-artifact-when`, accessible to project developers only. Annexed files SHALL be collected with their content, after the task's results are pushed.
+A rendered task or check job of an entry with `faire-artifact` SHALL collect, as job artifacts, the files its patterns match for the job's sample, when the job's outcome fits `faire-artifact-when`, accessible to project developers only. Annexed files SHALL be collected with their content, after the task's results are pushed. A check's files matching its `faire-artifact` patterns SHALL NOT count as modifying the dataset.
 
 #### Scenario: Annexed report
 - **WHEN** a task's report is an annexed file
@@ -19,6 +19,10 @@ A rendered task or check job of an entry with `faire-artifact` SHALL collect, as
 #### Scenario: Failed check with `always`
 - **WHEN** a check declaring `faire-artifact-when = always` fails
 - **THEN** its matched files are collected
+
+#### Scenario: Check writing its report
+- **WHEN** a check writes an HTML report matching its `faire-artifact` pattern
+- **THEN** the check passes if its command succeeds
 
 ### Requirement: Report links
 A job whose files match its `faire-report` patterns SHALL record links to them in a single faire comment on the session's pull request: one line per rule or check, with the job outcome, replacing that entry's earlier line. Concurrent jobs SHALL NOT lose each other's lines.
