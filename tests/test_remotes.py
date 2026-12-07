@@ -47,6 +47,16 @@ def test_initremote_arguments():
                     "autoenable=true"]
 
 
+def test_release_content_beside_history():
+    """git-annex allows one special remote per S3 prefix; a release has two (its storage and
+    the remote helper's)."""
+    url = S3.format("&fileprefix=rawbids/")
+    storage = s3_parameters(remotes.s3_release_storage_url(url))
+    assert storage["fileprefix"] == "rawbids/annex/"
+    assert {k: v for k, v in storage.items() if k != "fileprefix"} == {
+        k: v for k, v in s3_parameters(url).items() if k != "fileprefix"}
+
+
 # A git-annex directory special remote stands in for a bucket: creation, pushes and clones run
 # the real code paths, only the S3 transport is not exercised (see the opt-in Silo test).
 @pytest.fixture
@@ -54,8 +64,11 @@ def bucket(tmp_path, monkeypatch):
     real = remotes.kind
     monkeypatch.setattr(remotes, "kind", lambda url, platform_host=None: (
         "s3" if "type=directory" in url else real(url, platform_host)))
+    # a release's content beside its history: a subdirectory, as `annex/` under an S3 prefix
+    monkeypatch.setattr(remotes, "s3_release_storage_url", lambda url: (
+        url.replace("/bucket&", "/bucket/annex&")))
     path = tmp_path / "bucket"
-    path.mkdir()
+    (path / "annex").mkdir(parents=True)
     return f"datalad-annex::?type=directory&directory={path}&encryption=none", path
 
 
@@ -91,13 +104,15 @@ def test_release_s3_holds_history_and_content(dataset, bucket, tmp_path):
     assert dataset.config.get("remote.release-lab-s3.datalad-publish-depends") == (
         "release-lab-s3-storage")
     dataset.repo.call_annex(["copy", "--auto", "--to", "release-lab-s3-storage", "."])
+    assert len(stored(path / "annex")) == 1
     branch = dataset.repo.get_active_branch()
     push_history(dataset, spec.name, [f"refs/heads/{branch}"])
 
     copy = clone(source=url, path=str(tmp_path / "copy"), result_renderer="disabled")
     assert copy.repo.get_hexsha() == dataset.repo.get_hexsha()
     # unlike S3's bucket and host, a directory remote's path is not recorded in git-annex
-    copy.repo.call_annex(["enableremote", "release-lab-s3-storage", f"directory={path}"])
+    copy.repo.call_annex(["enableremote", "release-lab-s3-storage",
+                          f"directory={path / 'annex'}"])
     remotes.verify(copy, "release-lab-s3-storage")  # git-annex asks to confirm in a clone
     copy.get("data.bin", result_renderer="disabled")
     assert (tmp_path / "copy" / "data.bin").read_bytes() == b"\0" * 1024

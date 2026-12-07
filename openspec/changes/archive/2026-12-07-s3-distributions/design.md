@@ -20,7 +20,7 @@
   - a git remote `<name>` with the `datalad-annex::` URL;
   - `remote.<name>.datalad-publish-depends = <name>-storage`.
 
-  Both use the same location. The git deposit is stored as dedicated annex keys, which can't collide with content keys. The superdataset records this URL for the subdataset, so the release resolves without the platform.
+  The storage is at `<fileprefix>annex/`, the git deposit at the URL's own `fileprefix`. *Corrected after archiving:* they first shared one location, on the grounds that their keys can't collide, but git-annex writes an `annex-uuid` file at each S3 remote's prefix and refuses a second special remote there. The superdataset records this URL for the subdataset, so the release resolves without the platform.
 - **Stream instances: `fileprefix` + `<instance>/`.** faire sets `fileprefix=<instance>/` when the URL has none. This matches how plain URLs get `/<instance>` appended, and the ma-DMP keeps one distribution per stream.
 - **Location uniqueness in validation.** Host, bucket and `fileprefix` are compared across datasets (host defaults to AWS). Stream instances are unique by construction.
 - **Credentials:** `CREDENTIALS` maps a kind to a tuple of variables. `s3` maps to `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, which git-annex reads at `initremote` and `enableremote`. With `embedcreds` refused, git-annex never stores them in the `git-annex` branch.

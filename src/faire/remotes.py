@@ -7,8 +7,9 @@ How a remote is created follows from the URL:
 - a local path, ``file://``, ``ssh://`` or ``host:path``: a plain sibling. A stream's URL is
   shared by its instances, so each instance gets ``<url>/<instance>``.
 - ``datalad-annex::?type=S3&…``: an S3 bucket (git-annex S3 parameters). Early stages get a
-  content-only special remote; ``release`` also stores history there (datalad-next). A stream's
-  instances each store under ``<fileprefix><instance>/``.
+  content-only special remote; ``release`` stores history there (datalad-next) and content
+  under ``<fileprefix>annex/``. A stream's instances each store under
+  ``<fileprefix><instance>/``.
 - other ``datalad-annex::`` URLs: not supported yet.
 - anything else must already exist and is added as is.
 """
@@ -75,11 +76,23 @@ CREDENTIALS = {
 EVERY_TRANSFER = {"s3"}
 
 
+def s3_subprefix(url: str, sub: str) -> str:
+    """The S3 URL with ``<sub>/`` appended to its ``fileprefix``."""
+    params = s3_parameters(url)
+    params["fileprefix"] = f"{params.get('fileprefix', '')}{sub}/"
+    return DATALAD_ANNEX + "?" + urlencode(params, safe="/:")
+
+
 def s3_url_for_instance(url: str, instance: str) -> str:
     """The S3 URL of a stream instance: ``<instance>/`` appended to the ``fileprefix``."""
-    params = s3_parameters(url)
-    params["fileprefix"] = f"{params.get('fileprefix', '')}{instance}/"
-    return DATALAD_ANNEX + "?" + urlencode(params, safe="/:")
+    return s3_subprefix(url, instance)
+
+
+def s3_release_storage_url(url: str) -> str:
+    """Where a release's content goes: ``annex/`` under its ``fileprefix``. The history (the
+    remote helper's own special remote) is at ``url`` itself, and git-annex allows one special
+    remote per prefix (its ``annex-uuid`` file)."""
+    return s3_subprefix(url, "annex")
 
 
 def s3_initremote(name: str, url: str) -> list[str]:
@@ -189,8 +202,11 @@ def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=No
                 # forges carry git only: annexed content needs a storage distribution
                 ds.config.set(f"remote.{spec.name}.annex-ignore", "true", scope="local")
             elif k == "s3":
-                storage = spec.name if storage_only else f"{spec.name}-storage"
-                _s3_storage(ds, storage, spec.url)
+                if storage_only:
+                    storage, storage_url = spec.name, spec.url
+                else:
+                    storage, storage_url = f"{spec.name}-storage", s3_release_storage_url(spec.url)
+                _s3_storage(ds, storage, storage_url)
                 if not storage_only:  # history too, through datalad-next's remote helper
                     ds.repo.add_remote(spec.name, spec.url)
                     ds.config.set(f"remote.{spec.name}.annex-ignore", "true", scope="local")
