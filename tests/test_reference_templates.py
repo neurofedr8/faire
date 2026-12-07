@@ -67,7 +67,9 @@ def test_ci_configuration_matches_rendered_jobs():
     from conftest import REFERENCE
     from faire.tasks import BEFORE_SCRIPT
 
-    found = sorted(REFERENCE.glob("*/.gitlab-ci.yml"))
+    # faire's fixed CI files only (bids-containers has its own, with GitLab `!reference` tags)
+    found = sorted(p for p in REFERENCE.glob("*/.gitlab-ci.yml")
+                   if "faire plan --ci-render" in p.read_text())
     names = {p.parent.name for p in found}
     assert {"base", "standard", "derivative", "toy-standard", "stream", "superdataset"} <= names
     for path in found:

@@ -34,6 +34,17 @@ pytestmark = [
 ]
 
 
+@pytest.fixture(scope="module", autouse=True)
+def loopback_allowed():
+    """git-annex refuses loopback addresses unless allowed; `localhost` may be IPv4 or IPv6."""
+    with pytest.MonkeyPatch.context() as mp:
+        n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+        mp.setenv(f"GIT_CONFIG_KEY_{n}", "annex.security.allowed-ip-addresses")
+        mp.setenv(f"GIT_CONFIG_VALUE_{n}", "127.0.0.1 ::1")
+        mp.setenv("GIT_CONFIG_COUNT", str(n + 1))
+        yield
+
+
 def s3(prefix: str) -> str:
     return ("datalad-annex::?type=S3&encryption=none"
             f"&bucket={BUCKET}&fileprefix={RUN}/{prefix}&host={HOST}&port={PORT}"

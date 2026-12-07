@@ -192,10 +192,40 @@ class GitLabPlatform(Platform):
         except gle.GitlabError as exc:
             raise self._wrap(exc) from exc
 
-    def comment(self, repo: Repository, number: int, body: str) -> None:
+    def comment(self, repo: Repository, number: int, body: str) -> int:
         try:
-            self._project(repo).mergerequests.get(number).notes.create({"body": body})
+            note = self._project(repo).mergerequests.get(number).notes.create({"body": body})
         except gle.GitlabError as exc:
+            raise self._wrap(exc) from exc
+        return note.id
+
+    def _me(self) -> str:
+        if self.gl.user is None:
+            self.gl.auth()
+        return self.gl.user.username
+
+    def comments(self, repo: Repository, number: int) -> list[tuple[int, str]]:
+        try:
+            me = self._me()
+            notes = self._project(repo).mergerequests.get(number).notes.list(get_all=True)
+        except gle.GitlabError as exc:
+            raise self._wrap(exc) from exc
+        return [(n.id, n.body) for n in notes
+                if not getattr(n, "system", False) and n.author["username"] == me]
+
+    def edit_comment(self, repo: Repository, number: int, comment_id: int, body: str) -> None:
+        try:
+            mr = self._project(repo).mergerequests.get(number)
+            mr.notes.update(comment_id, {"body": body})
+        except gle.GitlabError as exc:
+            raise self._wrap(exc) from exc
+
+    def delete_comment(self, repo: Repository, number: int, comment_id: int) -> None:
+        try:
+            self._project(repo).mergerequests.get(number).notes.delete(comment_id)
+        except gle.GitlabError as exc:
+            if getattr(exc, "response_code", None) == 404:  # deleted by a concurrent job
+                return
             raise self._wrap(exc) from exc
 
     def delete_branch(self, repo: Repository, branch: str) -> None:

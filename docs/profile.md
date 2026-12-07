@@ -95,8 +95,10 @@ git-annex [S3 special remote](https://git-annex.branchable.com/special_remotes/S
   `fileprefix`. A stream's instances share its URL; each stores under
   `<fileprefix><site>_<instrument_id>/`.
 - `collection` and `accepted` remotes hold annexed content only (history stays on the
-  platform); a `release` remote holds history and content, and `datalad clone <access_url>`
-  installs the dataset from it (with [datalad-next](https://github.com/datalad/datalad-next)).
+  platform); a `release` remote holds history at `fileprefix` and content under
+  `<fileprefix>annex/` (git-annex allows one special remote per prefix), and
+  `datalad clone <access_url>` installs the dataset from it (with
+  [datalad-next](https://github.com/datalad/datalad-next)).
   Recent git-annex asks a clone to confirm the bucket once before getting content:
   `git annex verifyremote <name>-storage` (faire does this for its own remotes).
 - Credentials come from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the environment;

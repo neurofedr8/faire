@@ -127,8 +127,11 @@ class Project:
         found: dict[str, tuple[str, str | None]] = {}
         if self.platform:
             planned = {self.location(u) for u in units}
+            # sample subdatasets of stream instances (`faire index`) are not datasets of the plan
+            samples = tuple(self.platform.location(f"{u.logical}-samples/")
+                             for u in units if u.instrument)
             for repo in self.platform.list_repositories():
-                if repo.path in planned:
+                if repo.path in planned or repo.path.startswith(samples):
                     continue
                 with tempfile.TemporaryDirectory() as tmp, self.platform.git_auth():
                     ds = clone(source=repo.url, path=str(Path(tmp) / "x"), **_quiet())

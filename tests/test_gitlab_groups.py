@@ -25,8 +25,8 @@ class Groups:
         parent = next((g for g in self.groups.values() if g.id == payload.get("parent_id")), None)
         path = f"{parent.full_path}/{payload['path']}" if parent else payload["path"]
         if path in self.taken or path in self.groups:
-            raise gle.GitlabCreateError("Failed to save group {:path=>[\"has already been taken\"]}",
-                                        response_code=400)
+            raise gle.GitlabCreateError(
+                'Failed to save group {:path=>["has already been taken"]}', response_code=400)
         self.created.append(path)
         self.groups[path] = SimpleNamespace(id=len(self.groups) + 100, full_path=path)
         return self.groups[path]

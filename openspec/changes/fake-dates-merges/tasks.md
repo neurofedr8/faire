@@ -7,7 +7,7 @@
 
 ## 2. Merge
 
-- [ ] 2.1 Platform adapter (fake and GitLab): approvers of a pull request, the automation identity excluded; fake-platform tests cover approved and unapproved cases, the live GitLab test approves through the API.
+- [x] 2.1 Platform adapter (fake and GitLab): approvers of a pull request, the automation identity excluded; fake-platform tests cover approved and unapproved cases, the live GitLab test approves through the API.
 - [x] 2.2 `faire merge` on a session branch: refuse without approval or when the remote branch moved past the checked commit; outside CI run the blocking checks first; otherwise merge with `--no-ff` into the target and push; tests on the fake platform cover each refusal and a fake-dated merge commit.
 - [x] 2.3 `faire plan` adds a manual merge job on a settled session branch, needing the blocking check jobs; the CI rendering test shows it next to the waiver jobs.
 - [x] 2.4 Branch protection: merge access "no one" on `dev` and `pilot`, approval rule removed from the merge policy; init tests and the fake platform reflect it.

@@ -222,18 +222,18 @@ def live(tmp_path):
     parent = GitLabPlatform(URL, TOKEN, PARENT)
     sandbox = f"{PARENT}/e2e-{uuid.uuid4().hex[:8]}"
     group = parent._ensure_group(sandbox)
-    tools = GitLabPlatform(URL, TOKEN, sandbox)  # tool source and container collection
-    src = push_tree(tools, f"{sandbox}/faire-src", ROOT, tmp_path / "src")
-    for key, value, masked in [("FAIRE_GITLAB_TOKEN", TOKEN, True),
-                               ("FAIRE_IMAGE", "alpine:3", False),
-                               ("FAIRE_SETUP", setup_script(src), False)]:
-        group.variables.create({"key": key, "value": value, "masked": masked, "raw": True})
-    token = REVIEWER_TOKEN or group.access_tokens.create({
-        "name": "reviewer", "scopes": ["api"], "access_level": 40,
-        "expires_at": time.strftime("%Y-%m-%d", time.gmtime(time.time() + 2 * 86400)),
-    }).token
-    reviewer = gitlab.Gitlab(URL, private_token=token)
-    try:
+    try:  # from here on, the sandbox is deleted even when the setup fails
+        tools = GitLabPlatform(URL, TOKEN, sandbox)  # tool source and container collection
+        src = push_tree(tools, f"{sandbox}/faire-src", ROOT, tmp_path / "src")
+        for key, value, masked in [("FAIRE_GITLAB_TOKEN", TOKEN, True),
+                                   ("FAIRE_IMAGE", "alpine:3", False),
+                                   ("FAIRE_SETUP", setup_script(src), False)]:
+            group.variables.create({"key": key, "value": value, "masked": masked, "raw": True})
+        token = REVIEWER_TOKEN or group.access_tokens.create({
+            "name": "reviewer", "scopes": ["api"], "access_level": 40,
+            "expires_at": time.strftime("%Y-%m-%d", time.gmtime(time.time() + 2 * 86400)),
+        }).token
+        reviewer = gitlab.Gitlab(URL, private_token=token)
         yield Live(GitLabPlatform(URL, TOKEN, f"{sandbox}/study"), tools, reviewer), tmp_path
     finally:
         if not os.environ.get("FAIRE_TEST_KEEP"):

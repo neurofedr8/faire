@@ -60,6 +60,17 @@ A dataset derived from datasets of the plan SHALL declare each source with the s
 - **WHEN** the links form a cycle
 - **THEN** validation fails and lists the datasets in it
 
+### Requirement: Preview datasets
+A dataset with sources in the plan MAY set `faire.preview: true`; it SHALL NOT be set on a stream or on the superdataset.
+
+#### Scenario: QC derivative
+- **WHEN** `mriqc`, derived from `bids`, sets `faire.preview: true`
+- **THEN** validation succeeds
+
+#### Scenario: Not derived
+- **WHEN** a stream sets it
+- **THEN** validation fails and names the dataset
+
 ### Requirement: Instruments
 An instrument or data-capture system producing collected data SHALL be declared with the standard's `technical_resource` on the dataset it feeds, with an instrument identifier and a site in the extension. A dataset declaring instruments is a sourcedata stream, realised as one instance named `<site>_<instrument>` per instrument. A stream SHALL have no sources.
 
@@ -105,6 +116,25 @@ Each distribution SHALL give a DataLad-resolvable URL in the standard's `access_
 
 #### Scenario: Credentials in the URL
 - **WHEN** an `access_url` contains a password or token
+- **THEN** validation fails and names the distribution
+
+### Requirement: S3 locations
+An S3 `access_url` SHALL have the form `datalad-annex::?type=S3&<parameters>`, the parameters being those of a git-annex S3 special remote. It SHALL name `bucket` and `encryption`, and SHALL NOT set `embedcreds=yes`. Distributions of two different datasets SHALL NOT share host, bucket and `fileprefix`.
+
+#### Scenario: Valid S3 location
+- **WHEN** a distribution's `access_url` is `datalad-annex::?type=S3&encryption=none&bucket=studyx&fileprefix=rawbids/&host=s3.example.org`
+- **THEN** validation succeeds
+
+#### Scenario: Missing bucket
+- **WHEN** an S3 `access_url` has no `bucket`
+- **THEN** validation fails and names the distribution
+
+#### Scenario: Shared location
+- **WHEN** `bids` and `fmriprep` each have a distribution with the same host, bucket and `fileprefix`
+- **THEN** validation fails and names both distributions
+
+#### Scenario: Embedded credentials
+- **WHEN** an S3 `access_url` sets `embedcreds=yes`
 - **THEN** validation fails and names the distribution
 
 ### Requirement: Validation command

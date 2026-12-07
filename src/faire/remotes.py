@@ -7,8 +7,9 @@ How a remote is created follows from the URL:
 - a local path, ``file://``, ``ssh://`` or ``host:path``: a plain sibling. A stream's URL is
   shared by its instances, so each instance gets ``<url>/<instance>``.
 - ``datalad-annex::?type=S3&…``: an S3 bucket (git-annex S3 parameters). Early stages get a
-  content-only special remote; ``release`` also stores history there (datalad-next). A stream's
-  instances each store under ``<fileprefix><instance>/``.
+  content-only special remote; ``release`` stores history there (datalad-next) and content
+  under ``<fileprefix>annex/``. A stream's instances each store under
+  ``<fileprefix><instance>/``.
 - other ``datalad-annex::`` URLs: not supported yet.
 - anything else must already exist and is added as is.
 """
@@ -23,6 +24,11 @@ from urllib.parse import urlencode, urlsplit
 from datalad.api import Dataset
 
 from faire.plan import DATALAD_ANNEX, Distribution, annex_parameters, s3_parameters
+
+# the git-annex group of the remotes serving files from archives (datalad-next's archivist)
+ARCHIVE_GROUP = "faire-archive"
+# remote kinds giving each dataset its own location from the instance's URL
+PER_DATASET_KINDS = ("ria", "s3", "plain")
 
 
 class RemoteError(RuntimeError):
@@ -70,11 +76,23 @@ CREDENTIALS = {
 EVERY_TRANSFER = {"s3"}
 
 
+def s3_subprefix(url: str, sub: str) -> str:
+    """The S3 URL with ``<sub>/`` appended to its ``fileprefix``."""
+    params = s3_parameters(url)
+    params["fileprefix"] = f"{params.get('fileprefix', '')}{sub}/"
+    return DATALAD_ANNEX + "?" + urlencode(params, safe="/:")
+
+
 def s3_url_for_instance(url: str, instance: str) -> str:
     """The S3 URL of a stream instance: ``<instance>/`` appended to the ``fileprefix``."""
-    params = s3_parameters(url)
-    params["fileprefix"] = f"{params.get('fileprefix', '')}{instance}/"
-    return DATALAD_ANNEX + "?" + urlencode(params, safe="/:")
+    return s3_subprefix(url, instance)
+
+
+def s3_release_storage_url(url: str) -> str:
+    """Where a release's content goes: ``annex/`` under its ``fileprefix``. The history (the
+    remote helper's own special remote) is at ``url`` itself, and git-annex allows one special
+    remote per prefix (its ``annex-uuid`` file)."""
+    return s3_subprefix(url, "annex")
 
 
 def s3_initremote(name: str, url: str) -> list[str]:
@@ -142,7 +160,7 @@ def status(ds: Dataset, spec: RemoteSpec) -> str:
     target = content_target(ds, spec.name)
     if _git_only(ds, target):
         return "ok"
-    if ds.repo.get_preferred_content("wanted", target) != spec.wanted:
+    if ds.repo.get_preferred_content("wanted", target) != enforced(spec.wanted):
         return "wanted-differs"
     return "ok"
 
@@ -152,11 +170,12 @@ def _git_only(ds: Dataset, name: str) -> bool:
     return ds.config.get(f"remote.{name}.annex-ignore") == "true"
 
 
-def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=None) -> None:
+def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=None,
+           alias: str | None = None) -> None:
     """Create (or enable) the remote if missing and set its wanted expression.
 
     ``storage_only`` applies to RIA stores and S3: early stages keep git history on the
-    platform.
+    platform. ``alias`` names the dataset in a RIA store.
     """
     if spec.name not in ds.repo.get_remotes() and spec.name in special_names(ds):
         ds.repo.enable_remote(spec.name)
@@ -168,7 +187,7 @@ def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=No
                 ds.create_sibling_ria(
                     # reconfigure: a fresh clone must get the remote of an existing entry
                     spec.url, name=spec.name, new_store_ok=True, existing="reconfigure",
-                    storage_sibling="only" if storage_only else True,
+                    storage_sibling="only" if storage_only else True, alias=alias,
                     result_renderer="disabled",
                 )
             elif k == "plain":
@@ -183,8 +202,11 @@ def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=No
                 # forges carry git only: annexed content needs a storage distribution
                 ds.config.set(f"remote.{spec.name}.annex-ignore", "true", scope="local")
             elif k == "s3":
-                storage = spec.name if storage_only else f"{spec.name}-storage"
-                _s3_storage(ds, storage, spec.url)
+                if storage_only:
+                    storage, storage_url = spec.name, spec.url
+                else:
+                    storage, storage_url = f"{spec.name}-storage", s3_release_storage_url(spec.url)
+                _s3_storage(ds, storage, storage_url)
                 if not storage_only:  # history too, through datalad-next's remote helper
                     ds.repo.add_remote(spec.name, spec.url)
                     ds.config.set(f"remote.{spec.name}.annex-ignore", "true", scope="local")
@@ -200,9 +222,22 @@ def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=No
             raise
         except Exception as exc:
             raise RemoteError(f"cannot create remote {spec.name} at {spec.url}: {exc}") from exc
+    enforce_wanted(ds, spec)
+
+
+def enforced(wanted: str) -> str:
+    """A distribution's ``wanted``, never matching files stored inside an archive."""
+    return f"({wanted}) and not copies={ARCHIVE_GROUP}:1"
+
+
+def enforce_wanted(ds: Dataset, spec: RemoteSpec) -> None:
+    """Set the remote's preferred content to the enforced ``wanted`` of its distribution."""
     target = content_target(ds, spec.name)
-    if not _git_only(ds, target):
-        ds.repo.set_preferred_content("wanted", spec.wanted, remote=target)
+    if _git_only(ds, target):
+        return
+    wanted = enforced(spec.wanted)
+    if ds.repo.get_preferred_content("wanted", target) != wanted:
+        ds.repo.set_preferred_content("wanted", wanted, remote=target)
 
 
 def _s3_storage(ds: Dataset, name: str, url: str) -> None:

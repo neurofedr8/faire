@@ -23,7 +23,7 @@ from datalad.runner.exception import CommandError
 from faire import remotes
 from faire.branches import checkout_sources
 from faire.containers import entries, get_image
-from faire.rules import Check, configured, expand, load, proposals
+from faire.rules import Artifacts, Check, configured, expand, load, proposals
 from faire.state import (
     BASE,
     TRAILER_RULE,
@@ -34,6 +34,7 @@ from faire.state import (
     git,
     inside,
     log,
+    match,
     parse_label,
     records,
     rule_state,
@@ -42,6 +43,7 @@ from faire.state import (
 )
 
 PUSH_RETRIES = 5
+ARTIFACTS_EXPIRE = "30 days"  # default of FAIRE_ARTIFACTS_EXPIRE
 COLLECTION_PREFIX = "collection-"
 
 
@@ -316,7 +318,10 @@ def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | N
                "FAIRE_STAGE": stage}
         proc = subprocess.run(command(ds, check.name, check.cmd, entities), shell=True,
                               cwd=ds.path, env=env, capture_output=True, text=True)
-        modified = sorted(_status(ds) - before)
+        produced = [expand(a, entities) for a in check.artifacts.paths]
+        # its artifacts (a report) are expected output, not a modification of the dataset
+        modified = sorted(m for m in _status(ds) - before
+                          if not any(match(a, m[3:]) for a in produced))
         results.append(CheckResult(check.name, check.blocking,
                                    proc.returncode == 0 and not modified,
                                    (proc.stdout + proc.stderr).strip(), modified))
@@ -378,6 +383,8 @@ class Pipeline:
     # a manual `faire merge --pilot` once the blocking checks but these passed
     pilot_gate_excludes: tuple[str, ...] | None = None
     skipped: tuple[tuple[str, str], ...] = ()  # checks that do not apply, with the reason
+    # job name -> what it collects, patterns expanded for the session's sample
+    artifacts: dict[str, Artifacts] = field(default_factory=dict)
 
 
 def pipeline(ds: Dataset, branch: str, stage: str = "collection",
@@ -409,8 +416,12 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
     if label is None:
         return Pipeline()
     found = plan(ds, branch)
+    entities = parse_label(label)
     if found:
-        return Pipeline(tasks=found)
+        rules = load(ds)[0]
+        return Pipeline(tasks=found, artifacts={
+            _job("task-", t.id): _expanded(rules[t.rule].artifacts, entities)
+            for t in found if rules[t.rule].artifacts.paths})
     checks, skipped = check_list(ds, stage, label)
     pending: tuple[str, ...] = ()
     gate: tuple[str, ...] | None = None
@@ -427,7 +438,14 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
             else:
                 gate = own
     return Pipeline(checks=checks, stage=stage, pending=pending, merge=True,
-                    downstream=previews, pilot_gate_excludes=gate, skipped=tuple(skipped))
+                    downstream=previews, pilot_gate_excludes=gate, skipped=tuple(skipped),
+                    artifacts={_job("check-", c.name): _expanded(c.artifacts, entities)
+                               for c in checks if c.artifacts.paths})
+
+
+def _expanded(a: Artifacts, entities: dict[str, str]) -> Artifacts:
+    return Artifacts(tuple(expand(p, entities) for p in a.paths), a.when,
+                     tuple(expand(p, entities) for p in a.reports))
 
 
 def downstream_paths(project_path: str, own: str, targets: list[str]) -> tuple[str, ...]:
@@ -485,6 +503,17 @@ def render_gitlab(p: Pipeline) -> str:
     for path in p.downstream:
         jobs[_job("trigger-", path)] = {"stage": "downstream", "inherit": {"default": False},
                                         "trigger": {"project": path, "branch": BASE}}
+    collected = [(_job("task-", t.id), "task", t.id) for t in p.tasks]
+    collected += [(_job("check-", c.name), "check", c.name) for c in p.checks]
+    for job_name, kind, ident in collected:
+        a = p.artifacts.get(job_name)
+        if a is None or job_name not in jobs:
+            continue
+        jobs[job_name]["artifacts"] = {
+            "paths": list(a.paths), "when": a.when, "access": "developer",
+            "expire_in": os.environ.get("FAIRE_ARTIFACTS_EXPIRE", ARTIFACTS_EXPIRE)}
+        # runs whatever the outcome: annexed files get their content, reports are linked
+        jobs[job_name]["after_script"] = [f"faire report --{kind} '{ident}'"]
     if len(jobs) == 2:
         jobs["nothing"] = {"stage": "jobs", "script": ["echo nothing to do"]}
     return yaml.safe_dump(jobs, sort_keys=False)

@@ -4,6 +4,10 @@ A container entry with ``faire-sourcedata`` is a rule; one with ``faire-check`` 
 with ``faire-propose`` is a proposal entry (run on ``pilot``, its output proposed to ``base``);
 other entries are plain containers. Values may use ``{entity}`` placeholders (entity names of
 the ma-DMP) and glob wildcards; ``faire-cmd`` may also use DataLad's ``{inputs}``/``{outputs}``.
+
+Rules and checks may declare ``faire-artifact`` patterns, collected by CI as job artifacts when
+the job's outcome fits ``faire-artifact-when``, and ``faire-report`` patterns among them, linked
+from the session's pull request.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from datalad.api import Dataset
 from faire.containers import entries
 
 SELF = "."
+ARTIFACT_WHEN = ("on_success", "on_failure", "always")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
@@ -34,6 +39,13 @@ def _one(props: dict, key: str, default: str | None = None) -> str | None:
 
 
 @dataclass(frozen=True)
+class Artifacts:
+    paths: tuple[str, ...] = ()
+    when: str = "on_success"
+    reports: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Rule:
     name: str
     sources: tuple[str, ...]
@@ -42,6 +54,7 @@ class Rule:
     cmd: str
     after: tuple[str, ...] = ()
     runner: str | None = None
+    artifacts: Artifacts = Artifacts()
 
     @property
     def primary(self) -> bool:
@@ -58,6 +71,7 @@ class Check:
     inputs: tuple[str, ...] = ()
     runner: str | None = None
     config: tuple[str, ...] = ()  # paths that must exist for the check to apply
+    artifacts: Artifacts = Artifacts()
 
 
 @dataclass(frozen=True)
@@ -77,16 +91,32 @@ def load(ds: Dataset) -> tuple[dict[str, Rule], dict[str, Check]]:
                 raise RuleError(f"check {name}: faire-check must be blocking or advisory")
             checks[name] = Check(name, kind == "blocking", _all(props, "faire-stage"),
                                  _one(props, "faire-cmd", ""), _all(props, "faire-input"),
-                                 _one(props, "faire-runner"), _all(props, "faire-config"))
+                                 _one(props, "faire-runner"), _all(props, "faire-config"),
+                                 _artifacts(name, props))
         elif "faire-sourcedata" in props:
             rules[name] = Rule(name, _all(props, "faire-sourcedata"), _all(props, "faire-input"),
                                _all(props, "faire-output"), _one(props, "faire-cmd", ""),
-                               _all(props, "faire-after"), _one(props, "faire-runner"))
+                               _all(props, "faire-after"), _one(props, "faire-runner"),
+                               _artifacts(name, props))
     for rule in rules.values():
         unknown = [a for a in rule.after if a not in rules]
         if unknown:
             raise RuleError(f"rule {rule.name}: faire-after names unknown rules {unknown}")
     return rules, checks
+
+
+def _artifacts(name: str, props: dict) -> Artifacts:
+    from faire.state import match
+
+    out = Artifacts(_all(props, "faire-artifact"), _one(props, "faire-artifact-when", "on_success"),
+                    _all(props, "faire-report"))
+    if out.when not in ARTIFACT_WHEN:
+        raise RuleError(f"{name}: faire-artifact-when must be one of {', '.join(ARTIFACT_WHEN)}")
+    for report in out.reports:
+        # the report pattern read as a path: an artifact pattern must match it
+        if not any(a == report or match(a, report) for a in out.paths):
+            raise RuleError(f"{name}: faire-report {report} is not among its faire-artifact")
+    return out
 
 
 def _under(path: str, root: str) -> bool:

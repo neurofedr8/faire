@@ -101,7 +101,18 @@ class Platform(ABC):
         """Close pull request ``number`` without merging it."""
 
     @abstractmethod
-    def comment(self, repo: Repository, number: int, body: str) -> None: ...
+    def comment(self, repo: Repository, number: int, body: str) -> int:
+        """Comment on pull request ``number``; return the comment's id."""
+
+    @abstractmethod
+    def comments(self, repo: Repository, number: int) -> list[tuple[int, str]]:
+        """(id, body) of the automation identity's comments on pull request ``number``."""
+
+    @abstractmethod
+    def edit_comment(self, repo: Repository, number: int, comment_id: int, body: str) -> None: ...
+
+    @abstractmethod
+    def delete_comment(self, repo: Repository, number: int, comment_id: int) -> None: ...
 
     @abstractmethod
     def delete_branch(self, repo: Repository, branch: str) -> None:

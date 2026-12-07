@@ -102,8 +102,17 @@ def init_cmd(dmp_file, workdir, platform_kind, group, platform_url, dry_run) -> 
 @click.argument("directory", type=click.Path(exists=True, file_okay=False))
 @click.option("--clone", "clone_path", type=click.Path(file_okay=False),
               help="Where a DATASET URL is cloned (default: ./<repository name>).")
+@click.option("--item", "single", is_flag=True,
+              help="DIRECTORY itself is the only item (e.g. the session folder a DICOM "
+                   "receiver just wrote), instead of each of its top-level entries.")
+@click.option("--subdataset/--no-subdataset", "subdatasets", default=None,
+              help="Each sample is its own dataset with its own platform repository "
+                   "(default: faire.index.subdatasets of the instance).")
+@click.option("--archive/--no-archive", default=None,
+              help="Store each sample as one tar, its files served by datalad-next's "
+                   "archivist (default: faire.index.archive of the instance).")
 @click.option("--dry-run", is_flag=True, help="Show the heuristic's decisions only.")
-def index_cmd(dataset, directory, clone_path, dry_run) -> None:
+def index_cmd(dataset, directory, clone_path, single, subdatasets, archive, dry_run) -> None:
     """Add the received files in DIRECTORY to the stream instance DATASET.
 
     DATASET is a local clone or the URL of the instance's repository. Pushing over HTTPS
@@ -131,10 +140,32 @@ def index_cmd(dataset, directory, clone_path, dry_run) -> None:
     try:
         with auth:
             ds = _dataset(str(path)) if local else _clone(url, path)
-            for line in Indexer(ds).index(Path(directory), dry_run=dry_run):
+            indexer = Indexer(ds, subdatasets=subdatasets, archive=archive)
+            if indexer.subdatasets and not dry_run:
+                indexer.platform = _instance_platform(url, token, indexer.unit.logical)
+            for line in indexer.index(Path(directory), dry_run=dry_run, single=single):
                 click.echo(line)
     except IndexingError as exc:
         raise click.ClickException(str(exc)) from exc
+
+
+def _instance_platform(url: str | None, token: str | None, logical: str):
+    """The GitLab platform hosting the instance at ``url``, its group found from the
+    instance's logical path; None without an HTTPS origin or a token."""
+    from urllib.parse import urlsplit
+
+    from faire.platform.gitlab import GitLabPlatform
+    from faire.remotes import repo_path
+
+    if not (url and token and url.startswith("http")):
+        return None
+    path = repo_path(url)
+    if not path.endswith("/" + logical):
+        raise click.ClickException(f"{url} is not at the plan's location of {logical}")
+    parts = urlsplit(url)
+    port = f":{parts.port}" if parts.port else ""
+    return GitLabPlatform(f"{parts.scheme}://{parts.hostname}{port}", token,
+                          path[: -len(logical) - 1])
 
 
 def _repository_name(url: str) -> str:
@@ -217,9 +248,11 @@ def plan_cmd(dataset_path, ci_render, stage, project_path) -> None:
         downstream = paths(plan.derived_from(unit.dataset.id))
         previews = paths(plan.previews_of(unit.dataset.id))
         sync = bool(unit.dataset.distributions_at("accepted"))
+    from faire.rules import RuleError
+
     try:
         pipe = T.pipeline(ds, branch, stage, downstream, sync, superdataset, previews)
-    except T.TaskError as exc:
+    except (T.TaskError, RuleError) as exc:
         raise click.ClickException(str(exc)) from exc
     for name, reason in pipe.skipped:
         click.echo(f"check {name} not applicable: {reason}", err=True)
@@ -326,6 +359,36 @@ def _platform_from_env():
         raise click.ClickException("needs CI_SERVER_URL, CI_PROJECT_PATH and FAIRE_GITLAB_TOKEN")
     platform = GitLabPlatform(url, token, path.rsplit("/", 1)[0])
     return platform, platform.get_repository(path)
+
+
+@main.command("report")
+@click.option("--dataset", "dataset_path", default=".", type=click.Path(file_okay=False))
+@click.option("--task", "task_id", help="Task id whose job ended.")
+@click.option("--check", "check", help="Check whose job ended.")
+def report_cmd(dataset_path, task_id, check) -> None:
+    """After a task or check job (CI ``after_script``): give annexed artifacts their content
+    and link the reports in the faire comment of the session's pull request.
+
+    Reads CI_JOB_STATUS and CI_JOB_URL; links need CI_SERVER_URL, CI_PROJECT_PATH and
+    FAIRE_GITLAB_TOKEN."""
+    import os
+
+    from faire import reports as R
+
+    if bool(task_id) == bool(check):
+        raise click.UsageError("give either --task or --check")
+    ds = _dataset(dataset_path)
+    try:
+        platform, repo = _platform_from_env()
+    except click.ClickException:
+        platform = repo = None
+    kind, ident = ("task", task_id) if task_id else ("check", check)
+    try:
+        for line in R.report(ds, kind, ident, os.environ.get("CI_JOB_STATUS", "unknown"),
+                             os.environ.get("CI_JOB_URL", ""), platform, repo):
+            click.echo(line)
+    except R.ReportError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @main.command("status")

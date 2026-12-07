@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0", "ruff>=0.17.6"]
+dev = ["pytest>=9.2.0", "pytest-xdist>=3.8.0", "ruff>=0.17.6"]
 
 [project.scripts]
 faire = "faire.cli:main"
@@ -30,6 +30,7 @@ packages = ["src/faire"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-n auto --dist loadfile"
 markers = ["integration: runs against a live platform (opt-in through environment variables)"]
 
 [tool.ruff]

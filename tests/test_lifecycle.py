@@ -197,6 +197,9 @@ def test_merge_refusals(project, tmp_path):
     head = ds.repo.get_hexsha()
     with pytest.raises(L.LifecycleError, match="no human approval"):
         L.merge_session(ds, fake, repo, head)
+    fake.approve(repo, pr.number, fake.automation)  # faire's own approval does not count
+    with pytest.raises(L.LifecycleError, match="no human approval"):
+        L.merge_session(ds, fake, repo, head)
     fake.approve(repo, pr.number, "reviewer")
     with pytest.raises(L.LifecycleError, match="moved past the checked commit"):
         L.merge_session(ds, fake, repo, ds.repo.get_hexsha("HEAD~1"))

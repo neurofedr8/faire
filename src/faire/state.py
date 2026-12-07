@@ -162,33 +162,57 @@ def records(ds: Dataset, rule: str, label: str, base: str | None, head: str = "H
             if t.get(TRAILER_RULE) == [rule] and t.get(TRAILER_SAMPLE) == [label]]
 
 
+def reach(patterns: list[str], sub: str) -> list[str]:
+    """Remainders of ``patterns`` inside subdataset path ``sub``: ``**`` for a pattern naming
+    it (or a directory above it), as a directory pattern matches the files under it."""
+    out = []
+    for p in patterns:
+        rest = inside(p, sub)
+        if rest is None and "**" not in p and match(p, sub):
+            rest = "**"
+        if rest is not None:
+            out.append(rest)
+    return out
+
+
 def ensure_subdatasets(ds: Dataset, patterns: list[str], commit: str = "HEAD") -> None:
-    """Install (without content) every subdataset the patterns reach into."""
-    for path, (kind, _) in tree(ds, commit).items():
-        if kind == "commit" and any(inside(p, path) is not None for p in patterns):
-            if not (Path(ds.path) / path / ".git").exists():
-                ds.get(path, get_data=False, result_renderer="disabled")
+    """Install (without content) every subdataset the patterns reach, at any depth."""
+    for path, (kind, oid) in tree(ds, commit).items():
+        rests = reach(patterns, path) if kind == "commit" else []
+        if not rests:
+            continue
+        if not (Path(ds.path) / path / ".git").exists():
+            ds.get(path, get_data=False, result_renderer="disabled")
+        sub = Dataset(Path(ds.path) / path)
+        if _subtree(sub, oid) is not None:
+            ensure_subdatasets(sub, rests, oid)
 
 
 def fingerprint(ds: Dataset, patterns: list[str], commit: str) -> dict[str, str]:
     """Blob ids of the files the patterns match at ``commit``, inside subdatasets too (at
-    their recorded commits), so moving a source pointer for other samples changes nothing."""
+    their recorded commits, at any depth), so moving a source pointer for other samples
+    changes nothing."""
+    return _fingerprint(ds, patterns, tree(ds, commit))
+
+
+def _fingerprint(ds: Dataset, patterns: list[str],
+                 entries: dict[str, tuple[str, str]]) -> dict[str, str]:
     out = {}
-    for path, (kind, oid) in tree(ds, commit).items():
+    for path, (kind, oid) in entries.items():
         if kind != "commit":
             if any(match(p, path) for p in patterns):
                 out[path] = oid
             continue
-        rests = [r for r in (inside(p, path) for p in patterns) if r is not None]
+        rests = reach(patterns, path)
         if not rests:
             continue
-        files = _subtree(Dataset(Path(ds.path) / path), oid)
+        sub = Dataset(Path(ds.path) / path)
+        files = _subtree(sub, oid)
         if files is None:
             out[path] = oid  # not installed or commit unknown: fall back to the pointer
             continue
-        for sub_path, (_, sub_oid) in files.items():
-            if any(match(r, sub_path) for r in rests):
-                out[f"{path}/{sub_path}"] = sub_oid
+        for sub_path, sub_oid in _fingerprint(sub, rests, files).items():
+            out[f"{path}/{sub_path}"] = sub_oid
     return out
 
 
@@ -214,24 +238,25 @@ def owner(entries: dict[str, tuple[str, str]], path: str) -> str:
 
 
 def present(ds: Dataset, patterns: list[str], commit: str = "HEAD") -> bool:
-    """Every pattern matches a committed file, looking into subdatasets at their commit."""
+    """Every pattern matches a committed file, looking into subdatasets at their commit (at
+    any depth)."""
     entries = tree(ds, commit)
-    for p in patterns:
-        found = False
-        for path, (kind, oid) in entries.items():
-            if kind != "commit":
-                found = match(p, path)
-            else:
-                rest = inside(p, path)
-                if rest is not None and (Path(ds.path) / path / ".git").exists():
-                    sub = Dataset(Path(ds.path) / path)
-                    found = any(match(rest, f) for f in git(
-                        sub, "ls-tree", "-r", "-z", "--name-only", oid).split("\0") if f)
-            if found:
-                break
-        if not found:
-            return False
-    return True
+    return all(_present(ds, p, entries) for p in patterns)
+
+
+def _present(ds: Dataset, pattern: str, entries: dict[str, tuple[str, str]]) -> bool:
+    for path, (kind, oid) in entries.items():
+        if kind != "commit":
+            if match(pattern, path):
+                return True
+            continue
+        rests = reach([pattern], path)
+        if rests:
+            sub = Dataset(Path(ds.path) / path)
+            files = _subtree(sub, oid)
+            if files is not None and _present(sub, rests[0], files):
+                return True
+    return False
 
 
 def rule_state(ds: Dataset, rules: dict[str, Rule], rule: Rule, label: str, branch: str,

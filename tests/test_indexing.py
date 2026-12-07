@@ -83,6 +83,19 @@ def test_repeat_is_a_no_op(project, tmp_path):
     assert head(project) == before
 
 
+def test_single_item(project, tmp_path):
+    """`--item`: the directory a receiver just wrote is the item; its siblings are left alone."""
+    src = received(tmp_path / "in", ("sub-15_ses-a", "PrismaFit16001"),
+                   ("sub-16_ses-a", "PrismaFit16001"))
+    result = CliRunner().invoke(main, ["index", str(project.path(INSTANCE)),
+                                       str(src / "sub-15_ses-a"), "--item"])
+    assert result.exit_code == 0, result.output
+    assert "committed subject-15_session-a" in result.output
+    root = project.path(INSTANCE)
+    assert (root / "sub-15" / "ses-a" / "scan.dat").read_bytes() == b"data of sub-15_ses-a"
+    assert not (root / "sub-16").exists()
+
+
 def test_unknown_instrument(project, tmp_path):
     src = received(tmp_path / "in", ("sub-03_ses-a", "PrismaFit16001"),
                    ("sub-03_ses-b", "Skyra45012"))
