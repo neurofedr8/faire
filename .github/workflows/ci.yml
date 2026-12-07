@@ -11,10 +11,10 @@ jobs:
       - name: Start Silo (S3 store for tests/test_s3_live.py)
         # a step, not a service: service containers cannot pass the `server` command
         run: |
-          docker run -d --name silo -p 9000:9000 \
+          docker run -d --name silo -p 80:9000 \
             -e MINIO_ROOT_USER=faire -e MINIO_ROOT_PASSWORD=faire-test-secret \
             docker.io/pgsty/silo:latest server /data
-          until curl -sf http://localhost:9000/minio/health/live; do sleep 1; done
+          until curl -sf http://localhost/minio/health/live; do sleep 1; done
           docker exec silo mcli alias set local http://127.0.0.1:9000 faire faire-test-secret
           docker exec silo mcli mb local/faire-test
       - name: Install
@@ -28,6 +28,8 @@ jobs:
       - name: Test
         env:
           FAIRE_TEST_S3_HOST: localhost
+          # default port: git-annex signs v4 requests without the port, Silo checks it
+          FAIRE_TEST_S3_PORT: "80"
           AWS_ACCESS_KEY_ID: faire
           AWS_SECRET_ACCESS_KEY: faire-test-secret
         run: .venv/bin/pytest -q
