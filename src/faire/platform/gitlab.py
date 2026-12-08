@@ -38,23 +38,27 @@ class GitLabPlatform(Platform):
             raise self._wrap(exc) from exc
 
     def _ensure_group(self, path: str) -> Any:
-        # Deepest first: a token restricted to an existing group cannot see its ancestors,
-        # so only walk up through groups that are actually missing.
+        # Deepest first, and never above the root group: a group access token cannot see
+        # the root's parents, so the root must exist and only subgroups are created.
         group = self._get(self.gl.groups, path)
         if group is not None:
             return group
+        if path == self.group:
+            raise self._no_group(path)
         parent_path, _, name = path.rpartition("/")
-        payload: dict[str, Any] = {"name": name, "path": name}
-        if parent_path:
-            payload["parent_id"] = self._ensure_group(parent_path).id
+        parent = self._ensure_group(parent_path)
         try:
-            return self.gl.groups.create(payload)
+            return self.gl.groups.create({"name": name, "path": name, "parent_id": parent.id})
         except gle.GitlabError as exc:
-            if "already been taken" in str(exc):
-                raise PlatformError(
-                    f"GitLab: group {path!r} exists but this token cannot see it; "
-                    "use a token with access to it (`api` scope)") from exc
+            if "already been taken" in str(exc):  # by a group hidden from this token
+                raise self._no_group(path) from exc
             raise self._wrap(exc) from exc
+
+    @staticmethod
+    def _no_group(path: str) -> PlatformError:
+        return PlatformError(
+            f"GitLab: group {path!r} does not exist or this token has no access to it; "
+            "create it and give the token Maintainer access (`api` scope)")
 
     def get_repository(self, path: str) -> Repository | None:
         project = self._get(self.gl.projects, path)

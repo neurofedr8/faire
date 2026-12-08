@@ -223,6 +223,7 @@ def live(tmp_path):
     sandbox = f"{PARENT}/e2e-{uuid.uuid4().hex[:8]}"
     group = parent._ensure_group(sandbox)
     try:  # from here on, the sandbox is deleted even when the setup fails
+        parent._ensure_group(f"{sandbox}/study")  # init expects its root group
         tools = GitLabPlatform(URL, TOKEN, sandbox)  # tool source and container collection
         src = push_tree(tools, f"{sandbox}/faire-src", ROOT, tmp_path / "src")
         for key, value, masked in [("FAIRE_GITLAB_TOKEN", TOKEN, True),
