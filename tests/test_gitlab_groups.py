@@ -51,7 +51,14 @@ def test_existing_group_creates_nothing():
     assert groups.created == []
 
 
-def test_invisible_group_explains():
-    groups = Groups(visible=[], taken=["studyx"])
-    with pytest.raises(PlatformError, match="exists but this token cannot see it"):
-        platform(groups)._ensure_group("studyx")
+def test_invisible_root_group_explains():
+    groups = Groups(visible=[], taken=["lab", "lab/studyx"])
+    with pytest.raises(PlatformError, match="'lab/studyx' does not exist or this token"):
+        platform(groups)._ensure_group("lab/studyx/sourcedata/dicoms")
+    assert groups.created == []
+
+
+def test_hidden_subgroup_explains():
+    groups = Groups(visible=["lab/studyx"], taken=["lab/studyx/sourcedata"])
+    with pytest.raises(PlatformError, match="'lab/studyx/sourcedata' does not exist or this token"):
+        platform(groups)._ensure_group("lab/studyx/sourcedata/dicoms")
