@@ -168,6 +168,29 @@ def test_checks(project, tmp_path):
     assert not r.passed and r.modified == ["?? newdir/README.md"]
 
 
+def test_check_after(project, tmp_path):
+    ds = session(project, tmp_path, "04")
+    for name, cmd, after in [("first", "check .", None), ("second", "check .", "first"),
+                             ("bad", "nope", None), ("third", "check .", "bad"),
+                             ("fourth", "check .", "third")]:
+        image = ds.config.get("datalad.containers.validate.image")
+        for key, value in [("image", image), ("cmdexec", "sh {img} {cmd}"),
+                           ("faire-check", "blocking"), ("faire-stage", "release"),
+                           ("faire-cmd", cmd)] + ([("faire-after", after)] if after else []):
+            ds.config.set(f"datalad.containers.{name}.{key}", value, scope="local")
+    got = {r.name: r for r in T.run_checks(ds, "release")}
+    assert got["second"].passed and got["second"].applies
+    assert not got["bad"].passed
+    assert not got["third"].applies and "bad did not pass" in got["third"].output
+    assert not got["fourth"].applies  # the skip carries over
+    [r] = T.run_checks(ds, "release", only="third")  # alone: ordered by the CI job's needs
+    assert r.applies
+    checks = [Check("first", True, ("release",), ""), Check("second", True, ("release",), "",
+                                                           after=("first", "gone"))]
+    jobs = yaml.safe_load(T.render_gitlab(T.Pipeline(checks=checks)))
+    assert jobs["check-first"]["needs"] == [] and jobs["check-second"]["needs"] == ["check-first"]
+
+
 def test_render_golden():
     tasks = [T.Task("unwarp:s", "unwarp", "s"), T.Task("physio:s", "physio", "s"),
              T.Task("deface:s", "deface", "s", ("unwarp:s",), "gpu")]
