@@ -75,10 +75,19 @@ human landing page of the service.
 
 | Key | Required | Meaning |
 |---|---|---|
-| `stage` | yes | `collection`, `accepted` or `release` |
+| `stage` | yes | `collection`, `accepted` or `release`, or a list of them, e.g. `["collection", "accepted"]`; `release` cannot be combined with another stage |
 | `wanted` | yes | git-annex preferred-content expression selecting the content this remote receives, e.g. `not metadata=distribution-restrictions=*` |
 
 Each dataset lists its own distributions in full, even when several datasets push to the same host.
+
+- **Collection storage is required** for every stream and every dataset with sources. CI writes
+  to these datasets and pushes their content only to `collection` remotes; the platform holds
+  history only, so content no `collection` remote received would be lost. A task run fails
+  rather than push such history.
+- **One distribution per location within a dataset.** Two distributions of one dataset with the
+  same `access_url` (or the same S3 host, bucket and `fileprefix`) would be two remotes over one
+  copy, which git-annex counts twice. When one storage serves several stages, list them in one
+  distribution's `stage`; its remote is named after the earliest stage (`collection-<title>`).
 
 ### S3
 

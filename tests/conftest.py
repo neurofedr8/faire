@@ -150,9 +150,11 @@ class Env:
                              ]),
                 self.dataset("fmriprep", "fMRIPrep", self.derived_tpl,
                              path="derivatives/fmriprep", sources=["bids"], data=tools,
-                             distributions=[self.dist(
-                                 "Shared", "accepted",
-                                 f"file://{self.root / 'shared' / 'fmriprep'}")]),
+                             distributions=[
+                                 self.dist("Site storage", "collection", ria),
+                                 self.dist("Shared", "accepted",
+                                           f"file://{self.root / 'shared' / 'fmriprep'}"),
+                             ]),
             ],
         }}
 

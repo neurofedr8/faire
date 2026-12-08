@@ -48,10 +48,11 @@ def slug(text: str) -> str:
 
 
 def specs(distributions: Iterable[Distribution], instance: str | None = None) -> list[RemoteSpec]:
-    """One remote per distribution, named ``<stage>-<title>`` (deduplicated)."""
+    """One remote per distribution, named ``<stage>-<title>`` after its earliest stage
+    (deduplicated)."""
     out, used = [], set()
     for dist in distributions:
-        name = base = f"{dist.stage}-{slug(dist.title)}"
+        name = base = f"{dist.stages[0]}-{slug(dist.title)}"
         n = 1
         while name in used:
             n += 1
@@ -62,7 +63,7 @@ def specs(distributions: Iterable[Distribution], instance: str | None = None) ->
             url = f"{url.rstrip('/')}/{instance}"
         elif instance and kind(url) == "s3":
             url = s3_url_for_instance(url, instance)
-        out.append(RemoteSpec(name, url, dist.wanted, dist.stage))
+        out.append(RemoteSpec(name, url, dist.wanted, dist.stages[0]))
     return out
 
 

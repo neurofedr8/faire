@@ -47,6 +47,12 @@ def test_initremote_arguments():
                     "autoenable=true"]
 
 
+def test_multi_stage_remote_named_after_its_earliest_stage():
+    dist = Distribution("Site storage", ["accepted", "collection"], "anything", "/srv/store")
+    (spec,) = remotes.specs([dist])
+    assert spec.name == "collection-site-storage" and spec.stage == "collection"
+
+
 def test_release_content_beside_history():
     """git-annex allows one special remote per S3 prefix; a release has two (its storage and
     the remote helper's)."""

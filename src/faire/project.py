@@ -240,11 +240,11 @@ class Project:
 
     def remote_specs(self, unit: Unit, stages: tuple[str, ...] = EARLY_STAGES) -> list:
         """Remotes of ``unit`` for the distributions bound to ``stages``."""
-        dists = [d for d in unit.dataset.distributions if d.stage in stages]
+        dists = [d for d in unit.dataset.distributions if set(d.stages) & set(stages)]
         return remotes.specs(dists, unit.instrument.instance if unit.instrument else None)
 
     def _remote_specs(self, unit: Unit) -> list[remotes.RemoteSpec]:
-        dists = [d for d in unit.dataset.distributions if d.stage in EARLY_STAGES]
+        dists = [d for d in unit.dataset.distributions if set(d.stages) & set(EARLY_STAGES)]
         return remotes.specs(dists, unit.instrument.instance if unit.instrument else None)
 
     def _populate_superdataset(self, sup: Dataset) -> None:

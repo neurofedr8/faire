@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from jsonschema import Draft202012Validator
 
-from faire.plan import AWS_HOST, DERIVED_FROM, ROOT, s3_parameters
+from faire.plan import AWS_HOST, DERIVED_FROM, ROOT, s3_parameters, source_ids
 
 SECRET_QUERY_KEYS = re.compile(r"(token|password|passwd|secret|api[_-]?key|access[_-]?key)", re.I)
 
@@ -55,6 +55,8 @@ def validate(doc: Any) -> list[Violation]:
     violations += _instruments(datasets)
     violations += _urls(datasets)
     violations += _s3(datasets)
+    violations += _stages(datasets)
+    violations += _locations(datasets)
     violations += _session_sets(doc)
     violations += _preview(datasets)
     return violations
@@ -256,6 +258,49 @@ def _s3(datasets: list[dict]) -> list[Violation]:
                 found[0][1],
                 f"S3 location {host}/{bucket}/{prefix} is shared with "
                 + ", ".join(where for _, where in found[1:])))
+    return out
+
+
+def _stage_list(dist: dict) -> list[str]:
+    stage = dist["faire"]["stage"]
+    return [stage] if isinstance(stage, str) else stage
+
+
+def _stages(datasets: list[dict]) -> list[Violation]:
+    """``release`` alone; collection storage where CI writes (streams, datasets with sources)."""
+    out = []
+    ids = {d["dataset_id"]["identifier"] for d in datasets}
+    for i, d in enumerate(datasets):
+        stages = set()
+        for j, dist in enumerate(d.get("distribution", [])):
+            listed = _stage_list(dist)
+            stages.update(listed)
+            if "release" in listed and len(listed) > 1:
+                out.append(Violation(f"{_where(i, d)}.distribution[{j}] ({dist['title']})",
+                                     "release cannot be combined with another stage"))
+        writes = source_ids(d, ids) or any("faire" in t for t in d.get("technical_resource", []))
+        if writes and "collection" not in stages:
+            out.append(Violation(_where(i, d), "needs a collection distribution: CI writes "
+                                 "to it, and content held nowhere would be lost"))
+    return out
+
+
+def _locations(datasets: list[dict]) -> list[Violation]:
+    """One distribution per location within a dataset: one remote per physical copy."""
+    out = []
+    for i, d in enumerate(datasets):
+        seen: dict[object, str] = {}
+        for j, dist in enumerate(d.get("distribution", [])):
+            where = f"{_where(i, d)}.distribution[{j}] ({dist['title']})"
+            params = s3_parameters(dist["access_url"])
+            key = ((params.get("host") or AWS_HOST, params.get("bucket", ""),
+                    params.get("fileprefix", "")) if params is not None
+                   else dist["access_url"].rstrip("/"))
+            if key in seen:
+                out.append(Violation(where, f"same location as {seen[key]}; list both "
+                                     "stages in one distribution instead"))
+            else:
+                seen[key] = where
     return out
 
 

@@ -31,7 +31,7 @@ def targets(plan: Plan, ds: Dataset, stage: str, only: str | None = None) -> lis
     ident, instance = ds.config.get(DATASET_ID), ds.config.get(INSTANCE)
     if ident not in plan.datasets:
         raise SyncError(f"{ds.path} realises no dataset of the plan ({ident!r})")
-    dists = [d for d in plan.datasets[ident].distributions if d.stage == stage]
+    dists = [d for d in plan.datasets[ident].distributions if stage in d.stages]
     specs = remotes.specs(dists, instance)
     out = [Target(d.title, s) for d, s in zip(dists, specs, strict=True)]
     if only is not None:

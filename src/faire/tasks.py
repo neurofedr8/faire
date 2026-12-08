@@ -170,11 +170,41 @@ def run_all(ds: Dataset, push: bool = True, max_waves: int = 20) -> list[str]:
     return lines
 
 
+def _unheld(ds: Dataset, branch: str, collection: list[str]) -> list[str]:
+    """Annexed files present here, changed since ``origin/<branch>`` (all files without it),
+    that none of the ``collection`` remotes holds."""
+    base = f"refs/remotes/origin/{branch}"
+    if _ref_exists(ds, base):
+        raw = ds.repo.call_git(["diff", "--raw", "-z", "--no-renames", "--diff-filter=AMT",
+                                base, "HEAD"], read_only=True).split("\0")
+        # pairs of ":<modes> <shas> <status>" and path; gitlinks (subdatasets) are not files
+        files = [path for meta, path in zip(raw[::2], raw[1::2], strict=False)
+                 if meta and meta.split()[1] != "160000"]
+        if not files:
+            return []
+    else:
+        files = None
+    match = [arg for name in collection for arg in ("--and", "--not", "--in", name)][1:]
+    out = ds.repo.call_annex(["find", *match], files=files)
+    return [line for line in out.splitlines() if line]
+
+
+def _ref_exists(ds: Dataset, ref: str) -> bool:
+    try:
+        ds.repo.call_git(["rev-parse", "-q", "--verify", ref], read_only=True)
+        return True
+    except CommandError:
+        return False
+
+
 def publish(ds: Dataset, branch: str, ci: bool = False) -> None:
     """Content to the collection remotes, then merge the remote branch and push, with retries.
 
+    Fails before pushing history when an annexed file changed on ``branch`` is then in no
+    collection remote: the platform holds no content, so it would be lost with this clone.
     The push starts a pipeline only with ``ci`` (the end of a wave)."""
     remotes.verify_all(ds)
+    collection = []
     for name in sorted(remotes.special_names(ds) | set(ds.repo.get_remotes())):
         if not name.startswith(COLLECTION_PREFIX):
             continue
@@ -182,6 +212,14 @@ def publish(ds: Dataset, branch: str, ci: bool = False) -> None:
             ds.repo.enable_remote(name)
             remotes.verify(ds, name)
         ds.push(to=name, data="auto-if-wanted", result_renderer="disabled")
+        collection.append(name)
+    unheld = _unheld(ds, branch, collection)
+    if unheld:
+        shown = ", ".join(unheld[:5]) + (f" and {len(unheld) - 5} more" if len(unheld) > 5 else "")
+        raise TaskError(
+            f"{len(unheld)} annexed files are in no collection remote "
+            f"({', '.join(collection) or 'none configured'}): {shown}; nothing pushed. "
+            "Add a collection distribution, or widen its wanted expression.")
     options = ["-o", "ci.skip"] if os.environ.get("GITLAB_CI") and not ci else []
     for attempt in range(PUSH_RETRIES):
         try:

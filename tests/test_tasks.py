@@ -107,6 +107,22 @@ def test_waves_in_place_and_rerun(project, tmp_path):
     assert fresh.repo.call_git(["status", "--porcelain"]).strip() == ""
 
 
+def test_output_not_wanted_by_collection_storage(project, tmp_path):
+    index(project, tmp_path, "41", physio=b"\0binary")  # binary: annexed outputs
+    ds = checkout(project, tmp_path, "41", "clone", new=True)
+    ds.repo.set_preferred_content("wanted", "include=*.nii.gz", remote="collection-site-storage")
+    origin = Dataset(project.path("rawdata"))
+
+    def head():
+        return origin.repo.call_git(["for-each-ref", "--format=%(objectname)",
+                                     "refs/heads/convert/subject-41_session-a"])
+
+    before = head()
+    with pytest.raises(T.TaskError, match=r"in no collection remote.*sub-41/ses-a/.*scan\.dat"):
+        T.run_task(ds, "convert:subject-41_session-a")
+    assert head() == before
+
+
 def test_source_moved(project, tmp_path):
     ds = session(project, tmp_path, "02")
     T.run_all(ds)
