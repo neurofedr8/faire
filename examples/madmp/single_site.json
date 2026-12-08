@@ -183,21 +183,8 @@
               "url": "https://data.example.org"
             },
             "faire": {
-              "stage": "collection",
+              "stage": ["collection", "accepted"],
               "wanted": "anything"
-            }
-          },
-          {
-            "title": "Shared storage",
-            "data_access": "closed",
-            "access_url": "ria+ssh://data.example.org/project/studyx/ria",
-            "host": {
-              "title": "Lab RIA store",
-              "url": "https://data.example.org"
-            },
-            "faire": {
-              "stage": "accepted",
-              "wanted": "not metadata=distribution-restrictions=*"
             }
           },
           {
@@ -247,21 +234,8 @@
               "url": "https://data.example.org"
             },
             "faire": {
-              "stage": "collection",
+              "stage": ["collection", "accepted"],
               "wanted": "anything"
-            }
-          },
-          {
-            "title": "Shared storage",
-            "data_access": "closed",
-            "access_url": "ria+ssh://data.example.org/project/studyx/ria",
-            "host": {
-              "title": "Lab RIA store",
-              "url": "https://data.example.org"
-            },
-            "faire": {
-              "stage": "accepted",
-              "wanted": "not metadata=distribution-restrictions=*"
             }
           },
           {

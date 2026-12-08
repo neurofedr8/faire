@@ -62,7 +62,7 @@ def test_unpinned_template(doc):
 def test_superdataset_with_release(doc):
     plan = Plan.from_document(doc)
     assert plan.superdataset.id == "studyx"
-    assert [d.stage for d in plan.superdataset.distributions] == ["release"]
+    assert [d.stages for d in plan.superdataset.distributions] == [("release",)]
 
 
 def test_paths_without_superdataset(doc):
@@ -171,12 +171,12 @@ def test_unknown_stage(doc):
     ],
 )
 def test_credentials_in_url(doc, url):
-    ds(doc, "bids")["distribution"][2]["access_url"] = url
+    ds(doc, "bids")["distribution"][1]["access_url"] = url
     assert any("(GIN)" in m and "credentials" in m for m in messages(doc))
 
 
 def test_ssh_user_without_password_is_fine(doc):
-    assert ds(doc, "bids")["distribution"][2]["access_url"].startswith("ssh://git@")
+    assert ds(doc, "bids")["distribution"][1]["access_url"].startswith("ssh://git@")
     assert validate(doc) == []
 
 
@@ -204,32 +204,59 @@ S3 = "datalad-annex::?type=S3&encryption=none&bucket=studyx&fileprefix={}&host=s
 
 
 def test_s3_location_valid(doc):
-    ds(doc, "bids")["distribution"][2]["access_url"] = S3.format("rawbids/")
+    ds(doc, "bids")["distribution"][1]["access_url"] = S3.format("rawbids/")
     assert validate(doc) == []
 
 
 @pytest.mark.parametrize("missing", ["bucket", "encryption"])
 def test_s3_location_missing_parameter(doc, missing):
     url = S3.format("rawbids/").replace(f"&{missing}=", "&x=")
-    ds(doc, "bids")["distribution"][2]["access_url"] = url
+    ds(doc, "bids")["distribution"][1]["access_url"] = url
     assert any("(GIN)" in m and repr(missing) in m for m in messages(doc))
 
 
 def test_s3_location_shared(doc):
-    ds(doc, "bids")["distribution"][2]["access_url"] = S3.format("study/")
-    ds(doc, "fmriprep")["distribution"][2]["access_url"] = S3.format("study/")
+    ds(doc, "bids")["distribution"][1]["access_url"] = S3.format("study/")
+    ds(doc, "fmriprep")["distribution"][1]["access_url"] = S3.format("study/")
     found = [m for m in messages(doc) if "is shared with" in m]
     assert len(found) == 1 and "(bids)" in found[0] and "(fmriprep)" in found[0]
 
 
-def test_s3_location_shared_within_a_dataset_is_fine(doc):
+def test_several_stages(doc):
+    assert ds(doc, "bids")["distribution"][0]["faire"]["stage"] == ["collection", "accepted"]
+    assert validate(doc) == []
+    plan = Plan.from_document(doc)
+    assert plan.datasets["bids"].distributions[0].stages == ("collection", "accepted")
+
+
+def test_release_with_another_stage(doc):
+    ds(doc, "bids")["distribution"][1]["faire"]["stage"] = ["accepted", "release"]
+    assert any("(bids).distribution[1] (GIN)" in m and "release cannot be combined" in m
+               for m in messages(doc))
+
+
+def test_derived_dataset_without_collection_storage(doc):
+    fmriprep = ds(doc, "fmriprep")
+    fmriprep["distribution"] = [d for d in fmriprep["distribution"]
+                                if d["faire"]["stage"] == "release"]
+    assert any("(fmriprep)" in m and "collection distribution" in m for m in messages(doc))
+
+
+def test_same_storage_for_two_stages(doc):
+    dists = ds(doc, "bids")["distribution"]
+    dists[1]["access_url"] = dists[0]["access_url"]  # release at the collection store
+    found = [m for m in messages(doc) if "same location" in m]
+    assert len(found) == 1 and "(GIN)" in found[0] and "(Site storage)" in found[0]
+
+
+def test_s3_same_location_within_a_dataset(doc):
     for dist in ds(doc, "bids")["distribution"]:
         dist["access_url"] = S3.format("rawbids/")
-    assert validate(doc) == []
+    assert any("same location" in m for m in messages(doc))
 
 
 def test_s3_embedded_credentials(doc):
-    ds(doc, "bids")["distribution"][2]["access_url"] = S3.format("rawbids/") + "&embedcreds=yes"
+    ds(doc, "bids")["distribution"][1]["access_url"] = S3.format("rawbids/") + "&embedcreds=yes"
     assert any("(GIN)" in m and "embedcreds" in m for m in messages(doc))
 
 

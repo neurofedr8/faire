@@ -113,12 +113,19 @@
         "site": {"$ref": "#/$defs/Name"}
       }
     },
+    "Stage": {"enum": ["collection", "accepted", "release"]},
     "DistributionExtension": {
       "type": "object",
       "required": ["stage", "wanted"],
       "additionalProperties": false,
       "properties": {
-        "stage": {"enum": ["collection", "accepted", "release"]},
+        "stage": {
+          "oneOf": [
+            {"$ref": "#/$defs/Stage"},
+            {"type": "array", "items": {"$ref": "#/$defs/Stage"}, "minItems": 1,
+             "uniqueItems": true}
+          ]
+        },
         "wanted": {
           "type": "string",
           "minLength": 1,

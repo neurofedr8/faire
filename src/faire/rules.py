@@ -72,6 +72,7 @@ class Check:
     runner: str | None = None
     config: tuple[str, ...] = ()  # paths that must exist for the check to apply
     artifacts: Artifacts = Artifacts()
+    after: tuple[str, ...] = ()  # checks that must pass first, else this one does not run
 
 
 @dataclass(frozen=True)
@@ -92,7 +93,7 @@ def load(ds: Dataset) -> tuple[dict[str, Rule], dict[str, Check]]:
             checks[name] = Check(name, kind == "blocking", _all(props, "faire-stage"),
                                  _one(props, "faire-cmd", ""), _all(props, "faire-input"),
                                  _one(props, "faire-runner"), _all(props, "faire-config"),
-                                 _artifacts(name, props))
+                                 _artifacts(name, props), _all(props, "faire-after"))
         elif "faire-sourcedata" in props:
             rules[name] = Rule(name, _all(props, "faire-sourcedata"), _all(props, "faire-input"),
                                _all(props, "faire-output"), _one(props, "faire-cmd", ""),
@@ -102,6 +103,10 @@ def load(ds: Dataset) -> tuple[dict[str, Rule], dict[str, Check]]:
         unknown = [a for a in rule.after if a not in rules]
         if unknown:
             raise RuleError(f"rule {rule.name}: faire-after names unknown rules {unknown}")
+    for check in checks.values():
+        unknown = [a for a in check.after if a not in checks]
+        if unknown:
+            raise RuleError(f"check {check.name}: faire-after names unknown checks {unknown}")
     return rules, checks
 
 

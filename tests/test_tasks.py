@@ -107,6 +107,22 @@ def test_waves_in_place_and_rerun(project, tmp_path):
     assert fresh.repo.call_git(["status", "--porcelain"]).strip() == ""
 
 
+def test_output_not_wanted_by_collection_storage(project, tmp_path):
+    index(project, tmp_path, "41", physio=b"\0binary")  # binary: annexed outputs
+    ds = checkout(project, tmp_path, "41", "clone", new=True)
+    ds.repo.set_preferred_content("wanted", "include=*.nii.gz", remote="collection-site-storage")
+    origin = Dataset(project.path("rawdata"))
+
+    def head():
+        return origin.repo.call_git(["for-each-ref", "--format=%(objectname)",
+                                     "refs/heads/convert/subject-41_session-a"])
+
+    before = head()
+    with pytest.raises(T.TaskError, match=r"in no collection remote.*sub-41/ses-a/.*scan\.dat"):
+        T.run_task(ds, "convert:subject-41_session-a")
+    assert head() == before
+
+
 def test_source_moved(project, tmp_path):
     ds = session(project, tmp_path, "02")
     T.run_all(ds)
@@ -150,6 +166,29 @@ def test_checks(project, tmp_path):
         ds.config.set(f"datalad.containers.toucher.{key}", value, scope="local")
     [r] = T.run_checks(ds, "collection", only="toucher")
     assert not r.passed and r.modified == ["?? newdir/README.md"]
+
+
+def test_check_after(project, tmp_path):
+    ds = session(project, tmp_path, "04")
+    for name, cmd, after in [("first", "check .", None), ("second", "check .", "first"),
+                             ("bad", "nope", None), ("third", "check .", "bad"),
+                             ("fourth", "check .", "third")]:
+        image = ds.config.get("datalad.containers.validate.image")
+        for key, value in [("image", image), ("cmdexec", "sh {img} {cmd}"),
+                           ("faire-check", "blocking"), ("faire-stage", "release"),
+                           ("faire-cmd", cmd)] + ([("faire-after", after)] if after else []):
+            ds.config.set(f"datalad.containers.{name}.{key}", value, scope="local")
+    got = {r.name: r for r in T.run_checks(ds, "release")}
+    assert got["second"].passed and got["second"].applies
+    assert not got["bad"].passed
+    assert not got["third"].applies and "bad did not pass" in got["third"].output
+    assert not got["fourth"].applies  # the skip carries over
+    [r] = T.run_checks(ds, "release", only="third")  # alone: ordered by the CI job's needs
+    assert r.applies
+    checks = [Check("first", True, ("release",), ""), Check("second", True, ("release",), "",
+                                                           after=("first", "gone"))]
+    jobs = yaml.safe_load(T.render_gitlab(T.Pipeline(checks=checks)))
+    assert jobs["check-first"]["needs"] == [] and jobs["check-second"]["needs"] == ["check-first"]
 
 
 def test_render_golden():

@@ -1,10 +1,11 @@
+import copy
 from pathlib import Path
 
 import pytest
 from datalad.api import Dataset, clone
 
 from conftest import by_id, make_env, reference_doc, write_doc
-from faire.distribution import SyncError, release_refs, sync
+from faire.distribution import SyncError, release_refs, sync, targets
 from faire.plan import Plan
 from faire.project import Project
 
@@ -54,6 +55,20 @@ def test_accepted_wanted_and_resumable(setup):
     assert shared not in where(ds, "secret.bin")
     assert Dataset(env.root / "shared" / "bids").repo.get_hexsha("dev") == ds.repo.get_hexsha()
     assert sync(plan, ds, "accepted", ["dev"]) == ["bids: Shared (accepted-shared): 0 files sent"]
+
+
+def test_one_storage_for_two_stages(setup):
+    _, doc, _, ds = setup
+    doc = copy.deepcopy(doc)
+    site = by_id(doc, "bids")["distribution"][0]
+    site["faire"] = {"stage": ["collection", "accepted"], "wanted": RESTRICTED}
+    by_id(doc, "bids")["distribution"] = [site]
+    plan = Plan.from_document(doc)
+    assert [t.spec.name for t in targets(plan, ds, "accepted")] == ["collection-site-storage"]
+    assert sync(plan, ds, "accepted", ["dev"])[0].startswith(
+        "bids: Site storage (collection-site-storage):")
+    storage = uuid(ds, "collection-site-storage")
+    assert storage in where(ds, "data.bin") and storage not in where(ds, "secret.bin")
 
 
 def test_release_remotes_created_on_first_use(setup, tmp_path):

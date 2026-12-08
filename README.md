@@ -1,8 +1,9 @@
 # faire : "Juste faire le!" 🄯
 
-A lot of Open-Science initiatives talk about open-science, here we try to do it!
+A lot of Open-Science initiatives talk about open-science and data, here we try to just do it!
 
 Building on [FAIR principles](https://www.gofair.foundation/fair-principles) of research data management which we implement in practice:
+
 - F for findable: datasets metadata and structure are exposed, searchable, lightly duplicated for resilience.
 - A for accessible: data can be fetched 
 - I for interoperable: use file-based standards (eg. BIDS), use git to manage data for interoperability.
@@ -17,6 +18,7 @@ Current initative [RDA DMP standard](https://rda-dmp-common.github.io/RDA-DMP-Co
 We can extend this specification to also action data pipelines from data collection by instruments to data standardization, curation, processing, analysis and sharing.
 
 It also builds on:
+
 - the legacy of [BIDSFlux](https://bids-flux-docs.readthedocs.io/en/latest/) a domain specific proof-of-concept
 - newer [STAMPED principles](https://stamped-principles.org/)
 
@@ -25,5 +27,7 @@ See `openspec/changes/madmp-dataops-foundation/` for the specification.
 ## references
 
 **for the French who were old enough in late nineties**
-|La barre de faire quoi? 
+
+|La barre de faire quoi?
+
 |[La barre de faire tout!](https://www.youtube.com/watch?v=SeToVbTA_ls)

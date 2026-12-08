@@ -170,11 +170,41 @@ def run_all(ds: Dataset, push: bool = True, max_waves: int = 20) -> list[str]:
     return lines
 
 
+def _unheld(ds: Dataset, branch: str, collection: list[str]) -> list[str]:
+    """Annexed files present here, changed since ``origin/<branch>`` (all files without it),
+    that none of the ``collection`` remotes holds."""
+    base = f"refs/remotes/origin/{branch}"
+    if _ref_exists(ds, base):
+        raw = ds.repo.call_git(["diff", "--raw", "-z", "--no-renames", "--diff-filter=AMT",
+                                base, "HEAD"], read_only=True).split("\0")
+        # pairs of ":<modes> <shas> <status>" and path; gitlinks (subdatasets) are not files
+        files = [path for meta, path in zip(raw[::2], raw[1::2], strict=False)
+                 if meta and meta.split()[1] != "160000"]
+        if not files:
+            return []
+    else:
+        files = None
+    match = [arg for name in collection for arg in ("--and", "--not", "--in", name)][1:]
+    out = ds.repo.call_annex(["find", *match], files=files)
+    return [line for line in out.splitlines() if line]
+
+
+def _ref_exists(ds: Dataset, ref: str) -> bool:
+    try:
+        ds.repo.call_git(["rev-parse", "-q", "--verify", ref], read_only=True)
+        return True
+    except CommandError:
+        return False
+
+
 def publish(ds: Dataset, branch: str, ci: bool = False) -> None:
     """Content to the collection remotes, then merge the remote branch and push, with retries.
 
+    Fails before pushing history when an annexed file changed on ``branch`` is then in no
+    collection remote: the platform holds no content, so it would be lost with this clone.
     The push starts a pipeline only with ``ci`` (the end of a wave)."""
     remotes.verify_all(ds)
+    collection = []
     for name in sorted(remotes.special_names(ds) | set(ds.repo.get_remotes())):
         if not name.startswith(COLLECTION_PREFIX):
             continue
@@ -182,6 +212,14 @@ def publish(ds: Dataset, branch: str, ci: bool = False) -> None:
             ds.repo.enable_remote(name)
             remotes.verify(ds, name)
         ds.push(to=name, data="auto-if-wanted", result_renderer="disabled")
+        collection.append(name)
+    unheld = _unheld(ds, branch, collection)
+    if unheld:
+        shown = ", ".join(unheld[:5]) + (f" and {len(unheld) - 5} more" if len(unheld) > 5 else "")
+        raise TaskError(
+            f"{len(unheld)} annexed files are in no collection remote "
+            f"({', '.join(collection) or 'none configured'}): {shown}; nothing pushed. "
+            "Add a collection distribution, or widen its wanted expression.")
     options = ["-o", "ci.skip"] if os.environ.get("GITLAB_CI") and not ci else []
     for attempt in range(PUSH_RETRIES):
         try:
@@ -302,7 +340,14 @@ def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | N
         raise TaskError(f"no check {only!r} for stage {stage!r}")
     entities = parse_label(sample) if sample else {}
     results = []
-    for check in selected:
+    failed: set[str] = set()  # checks that failed, or were skipped after one that did
+    for check in _check_order(selected, only is not None):
+        blocker = next((a for a in check.after if a in failed), None)
+        if blocker:
+            failed.add(check.name)
+            results.append(CheckResult(check.name, check.blocking, True,
+                                       f"{blocker} did not pass", [], applies=False))
+            continue
         reason = not_applicable(ds, check, entities)
         if reason:
             results.append(CheckResult(check.name, check.blocking, True,
@@ -325,7 +370,26 @@ def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | N
         results.append(CheckResult(check.name, check.blocking,
                                    proc.returncode == 0 and not modified,
                                    (proc.stdout + proc.stderr).strip(), modified))
+        if not results[-1].passed:
+            failed.add(check.name)
     return results
+
+
+def _check_order(checks: list[Check], alone: bool) -> list[Check]:
+    """``checks`` with each one after those it follows (``faire-after``). A single check run
+    on its own (a CI job, ordered by the pipeline) is not ordered."""
+    if alone:
+        return checks
+    names = {c.name for c in checks}
+    out: list[Check] = []
+    while len(out) < len(checks):
+        ready = [c for c in checks if c not in out
+                 and not ({a for a in c.after if a in names} - {o.name for o in out})]
+        if not ready:
+            raise TaskError("checks follow each other in a cycle: "
+                            + ", ".join(c.name for c in checks if c not in out))
+        out += ready
+    return out
 
 
 def check_list(ds: Dataset, stage: str, sample: str | None = None
@@ -476,9 +540,12 @@ def render_gitlab(p: Pipeline) -> str:
     if p.tasks:
         jobs["status"] = {"stage": "status", "script": ["faire status --next-wave"],
                           "needs": [_job("task-", t.id) for t in p.tasks]}
+    planned = {c.name for c in p.checks}
     for c in p.checks:
+        # a check follows the checks it names: skipped when one of them fails
         job = {"stage": "checks", "script": [f"faire test --stage {p.stage} --check '{c.name}'"],
-               "needs": [], "allow_failure": not c.blocking}
+               "needs": [_job("check-", a) for a in c.after if a in planned],
+               "allow_failure": not c.blocking}
         if c.runner:
             job["tags"] = [c.runner]
         jobs[_job("check-", c.name)] = job
@@ -529,7 +596,9 @@ def render_github(p: Pipeline) -> str:
         "levels": [{"include": [{"task": t.id, "runner": t.runner or "ubuntu-latest"}
                                 for t in level]} for level in levels(p.tasks)],
         "status": bool(p.tasks),
-        "checks": {"include": [{"check": c.name, "blocking": c.blocking} for c in p.checks]},
+        "checks": {"include": [{"check": c.name, "blocking": c.blocking,
+                                **({"after": list(c.after)} if c.after else {})}
+                               for c in p.checks]},
         "pending": list(p.pending),
         "merge": p.merge,
         "use_as_pilot": None if p.pilot_gate_excludes is None else [

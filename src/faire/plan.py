@@ -56,12 +56,19 @@ class Instrument:
         return f"{self.site}_{self.instrument_id}"
 
 
+STAGES = ("collection", "accepted", "release")
+
+
 @dataclass(frozen=True)
 class Distribution:
     title: str
-    stage: str
+    stages: tuple[str, ...]  # one stage or several, kept in lifecycle order
     wanted: str
     access_url: str
+
+    def __post_init__(self) -> None:
+        given = (self.stages,) if isinstance(self.stages, str) else self.stages
+        object.__setattr__(self, "stages", tuple(s for s in STAGES if s in given))
 
 
 @dataclass(frozen=True)
@@ -88,7 +95,7 @@ class Dataset:
         return tuple(i.instance for i in self.instruments)
 
     def distributions_at(self, stage: str) -> tuple[Distribution, ...]:
-        return tuple(d for d in self.distributions if d.stage == stage)
+        return tuple(d for d in self.distributions if stage in d.stages)
 
 
 @dataclass(frozen=True)

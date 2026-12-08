@@ -191,8 +191,9 @@ def test_second_run_no_change_with_platform(env):
 
 def test_dry_run(created, env):
     doc, proj, _ = created
-    doc["dmp"]["dataset"].append(env.dataset("mriqc", "MRIQC", env.derived_tpl,
-                                             path="derivatives/mriqc", sources=["bids"]))
+    doc["dmp"]["dataset"].append(env.dataset(
+        "mriqc", "MRIQC", env.derived_tpl, path="derivatives/mriqc", sources=["bids"],
+        distributions=[env.dist("Site storage", "collection", f"ria+file://{env.root / 'ria'}")]))
     _, report = run(env, doc, dry_run=True)
     assert "create mriqc at derivatives/mriqc" in report.actions
     assert not proj.path("derivatives/mriqc").exists()
@@ -202,8 +203,9 @@ def test_new_derivative(created, env):
     doc, proj, _ = created
     before = {u: Dataset(proj.path(u)).repo.get_hexsha() for u in UNITS
               if u != "study"}
-    doc["dmp"]["dataset"].append(env.dataset("mriqc", "MRIQC", env.derived_tpl,
-                                             path="derivatives/mriqc", sources=["bids"]))
+    doc["dmp"]["dataset"].append(env.dataset(
+        "mriqc", "MRIQC", env.derived_tpl, path="derivatives/mriqc", sources=["bids"],
+        distributions=[env.dist("Site storage", "collection", f"ria+file://{env.root / 'ria'}")]))
     _, report = run(env, doc)
     assert report.differences == []
     assert "create mriqc at derivatives/mriqc" in report.actions
@@ -237,10 +239,10 @@ def test_new_instrument(env):
 def test_new_distribution_and_changed_wanted(created, env):
     doc, proj, _ = created
     by_id(doc, "fmriprep")["distribution"].append(
-        env.dist("Site storage", "collection", f"ria+file://{env.root / 'ria'}"))
+        env.dist("Backup", "collection", f"ria+file://{env.root / 'backup-ria'}"))
     by_id(doc, "bids")["distribution"][1]["faire"]["wanted"] = "include=*.json"
     _, report = run(env, doc)
-    assert "create remote collection-site-storage of fmriprep" in report.actions
+    assert "create remote collection-backup of fmriprep" in report.actions
     assert "set wanted on accepted-shared of bids" in report.actions
     bids = Dataset(proj.path("rawdata"))
     assert bids.repo.get_preferred_content("wanted", "accepted-shared") == enforced(

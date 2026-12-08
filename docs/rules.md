@@ -54,6 +54,7 @@ sample's source data changing.
     faire-cmd = check .
     faire-input = sub-{subject}/ses-{session}/**   ; optional: content to retrieve first
     faire-config = .forbids         ; optional, multi-valued: paths the check needs
+    faire-after = other-check       ; optional, multi-valued: checks that must pass first
 ```
 
 A check applies only when every `faire-config` path exists on the branch and, on a session,
@@ -62,6 +63,11 @@ for a check that does not apply and reports it with the reason on stderr; `faire
 as `not applicable`. A template can thus ship a check that stays dormant until its
 configuration is added, or that runs only on sessions with the data it reads. A check for a
 modality the study never acquires is better left out of the template by its copier conditions.
+
+A check with `faire-after` runs only once the checks it names passed: in CI its job `needs`
+them, and `faire test` skips it (as `not applicable`) when one failed. A named check that does
+not apply on the branch is ignored. Use it to run a costlier check, which fetches more
+content, only after a cheap one passed.
 
 A check runs its `cmdexec` directly (no run record) and must leave the dataset unchanged; a
 check that modifies a file fails. A failing blocking check makes `faire test` exit non-zero;
