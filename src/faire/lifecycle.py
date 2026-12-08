@@ -416,7 +416,13 @@ def _merge_base_into(ds: Dataset, branch: str, ci: bool, resolve=None) -> bool:
         fixes = {p: resolve(p) for p in conflicted} if resolve else {}
         if not conflicted or not all(fixes.values()):
             ds.repo.call_git(["merge", "--abort"])
-            raise LifecycleError(f"merging {BASE} into {branch} conflicts: {exc}") from exc
+            if not conflicted:
+                detail = (exc.stderr or exc.stdout or str(exc)).strip()
+                raise LifecycleError(f"merging {BASE} into {branch} failed: {detail}") from exc
+            unresolved = ", ".join(p for p in conflicted if not fixes.get(p))
+            raise LifecycleError(
+                f"merging {BASE} into {branch} conflicts on {unresolved}: merge {BASE} into "
+                f"{branch} by hand, resolve and push, then run update again") from exc
         for path, commit in fixes.items():
             ds.repo.call_git(["update-index", "--cacheinfo", f"160000,{commit},{path}"])
         ds.repo.call_git(["commit", "-q", "--no-edit"])

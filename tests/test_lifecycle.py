@@ -154,6 +154,24 @@ def test_rule_fixed_and_merged_session(project, tmp_path):
     assert not any("subject-06" in line for line in L.update(ds) if line.startswith("opened"))
 
 
+def test_conflicting_base_names_the_files(project, tmp_path):
+    # heudiconv writes a .bidsignore on the session; base later adds its own
+    mri(project, tmp_path, "07")
+    ds = bids(project, tmp_path)
+    L.update(ds)
+    branch = "convert/subject-07_session-a"
+    for ref, text in ((branch, ".duecredit.p\n"), ("base", "*_dup-*\n")):
+        on(ds, ref)
+        (Path(ds.path) / ".bidsignore").write_text(text)
+        ds.save(path=".bidsignore", to_git=True, result_renderer="disabled")
+        ds.repo.call_git(["push", "-q", "--no-verify", "origin", ref])
+    with pytest.raises(L.LifecycleError,
+                       match=f"merging base into {branch} conflicts on .bidsignore: "
+                             "merge base into .* by hand"):
+        L.update(ds)
+    ds.repo.call_git(["push", "-q", "--no-verify", "origin", f":{branch}"])
+
+
 def test_pilot_isolation(project, tmp_path, platform):
     fake, repo = platform
     origin = Dataset(project.path("rawdata"))
