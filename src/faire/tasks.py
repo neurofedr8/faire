@@ -463,7 +463,8 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
              downstream: tuple[str, ...] = (), sync: bool = False,
              superdataset: bool = False, previews: tuple[str, ...] = (),
              cache_runner: str | None = None) -> Pipeline:
-    """The pipeline of ``branch``: ``update`` on ``base``; sync and downstream triggers on
+    """The pipeline of ``branch``: only ``verify`` when ``FAIRE_VERIFY`` is set; ``update`` on
+    ``base``; sync and downstream triggers on
     ``dev`` (pilots do not cascade); ``faire propose`` on ``pilot`` when the dataset has
     proposal entries; tasks then status, or the applicable checks, a manual merge (and use as
     pilot) and the ``previews`` triggers when nothing is due, on a session branch; release on the
@@ -471,6 +472,9 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
     cache fill on ``cache_runner`` (a runner tag) when given; nothing elsewhere."""
     from faire import lifecycle as L
 
+    if os.environ.get("FAIRE_VERIFY"):  # a schedule (or a manual run) checking storage
+        return Pipeline(jobs=[("verify", "faire verify")], artifacts={
+            "verify": Artifacts(("faire-verify.json",), "always")})
     if superdataset and branch.startswith("rel/"):
         return Pipeline(jobs=[("release", "faire release")])
     if superdataset and branch == "main":
@@ -545,6 +549,11 @@ def render_gitlab(p: Pipeline) -> str:
         jobs[_job("", name)] = {"stage": "jobs", "script": [command]}
         if name in p.job_runners:
             jobs[_job("", name)]["tags"] = [p.job_runners[name]]
+        a = p.artifacts.get(_job("", name))
+        if a is not None:
+            jobs[_job("", name)]["artifacts"] = {
+                "paths": list(a.paths), "when": a.when, "access": "developer",
+                "expire_in": os.environ.get("FAIRE_ARTIFACTS_EXPIRE", ARTIFACTS_EXPIRE)}
     for t in p.tasks:
         job: dict = {"stage": "tasks", "script": [f"faire run --task '{t.id}'"],
                      "needs": [_job("task-", a) for a in t.after]}
@@ -605,8 +614,10 @@ def render_github(p: Pipeline) -> str:
     a check matrix, pending streams, the checks gating use as pilot (None: not offered) and
     downstream repositories."""
     return json.dumps({
-        "jobs": [{"name": n, "run": c, **({"runner": p.job_runners[n]} if n in p.job_runners
-                                         else {})} for n, c in p.jobs],
+        "jobs": [{"name": n, "run": c,
+                  **({"runner": p.job_runners[n]} if n in p.job_runners else {}),
+                  **({"artifacts": list(p.artifacts[_job("", n)].paths)}
+                     if _job("", n) in p.artifacts else {})} for n, c in p.jobs],
         "levels": [{"include": [{"task": t.id, "runner": t.runner or "ubuntu-latest"}
                                 for t in level]} for level in levels(p.tasks)],
         "status": bool(p.tasks),

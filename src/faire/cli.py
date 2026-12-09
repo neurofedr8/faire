@@ -530,24 +530,66 @@ def cache_cmd(dataset_path) -> None:
 def sync_cmd(stage, dmp_file, dataset_path, only, refs) -> None:
     """Push to the dataset's distributions bound to STAGE."""
     from faire.distribution import SyncError, sync
-    from faire.plan import Plan
 
     ds = _dataset(dataset_path)
-    if dmp_file:
-        doc = load_document(dmp_file)
-        if validate(doc):
-            raise click.ClickException("the ma-DMP is not valid")
-        plan = Plan.from_document(doc)
-    else:
-        plan, _ = _dataset_plan(ds)
-        if plan is None:
-            raise click.ClickException("the dataset tracks no ma-DMP; give --dmp")
+    plan = _distribution_plan(ds, dmp_file)
     refs = list(refs) or [ds.repo.get_active_branch()]
     try:
         for line in sync(plan, ds, stage, refs, only):
             click.echo(line)
     except SyncError as exc:
         raise click.ClickException(str(exc)) from exc
+
+
+def _distribution_plan(ds, dmp_file):
+    from faire.plan import Plan
+
+    if dmp_file:
+        doc = load_document(dmp_file)
+        if validate(doc):
+            raise click.ClickException("the ma-DMP is not valid")
+        return Plan.from_document(doc)
+    plan, _ = _dataset_plan(ds)
+    if plan is None:
+        raise click.ClickException("the dataset tracks no ma-DMP; give --dmp")
+    return plan
+
+
+@main.command("verify")
+@click.option("--dmp", "dmp_file", type=click.Path(exists=True, dir_okay=False),
+              help="ma-DMP (default: the one the dataset tracks).")
+@click.option("--dataset", "dataset_path", default=".", type=click.Path(file_okay=False))
+@click.option("--distribution", "only", help="Only the distribution with this title.")
+@click.option("--ref", "refs", multiple=True,
+              help="Branches or tags whose files to check (default: the checked-out branch).")
+@click.option("--fast", is_flag=True,
+              help="Read git-annex's location records only; ask no remote.")
+@click.option("--report", "report_path", default="faire-verify.json",
+              type=click.Path(dir_okay=False), help="JSON report of every gap.")
+@click.option("--no-push", is_flag=True,
+              help="Keep location log corrections local instead of pushing them to origin.")
+def verify_cmd(dmp_file, dataset_path, only, refs, fast, report_path, no_push) -> None:
+    """Check each distribution's storage holds the content it wants; exit 1 on any gap.
+
+    Reports only: nothing is sent or dropped. Content found missing is recorded as such
+    (and pushed to origin), so the next `faire sync` sends it again."""
+    import json
+
+    from faire.distribution import SyncError, verify
+
+    ds = _dataset(dataset_path)
+    plan = _distribution_plan(ds, dmp_file)
+    refs = list(refs) or [ds.repo.get_active_branch() or "HEAD"]
+    try:
+        result = verify(plan, ds, refs, only, fast=fast, push=not no_push)
+    except SyncError as exc:
+        raise click.ClickException(str(exc)) from exc
+    for line in result.lines():
+        click.echo(line)
+    with open(report_path, "w", encoding="utf-8") as fd:
+        json.dump(result.as_dict(), fd, indent=2)
+    if not result.ok:
+        sys.exit(1)
 
 
 @main.command("release")

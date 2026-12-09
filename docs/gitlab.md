@@ -85,6 +85,33 @@ rule); a report's relative links to other artifact files then resolve too.
 Release distributions may be GitLab projects (`https://<server>/<path>.git`): faire creates
 them on first use. They carry git only, so their `wanted` content must live in git.
 
+## Verifying storage
+
+`faire verify` checks that each distribution's storage holds the annexed content of the
+checked-out branch (or `--ref …`) that its `wanted` expression selects:
+
+```
+faire verify                      # every distribution; exit 1 on any gap
+faire verify --distribution "Site storage" --ref dev --ref v1.0
+faire verify --fast               # location records only: no request to the storage
+```
+
+It reports per distribution the files wanted but never sent, and (without `--fast`) those
+recorded as held but found missing when asked, with `git annex fsck --fast --from`, which
+downloads nothing. It sends and drops nothing: content found missing is recorded as such and
+pushed to `origin` (`--no-push` keeps that local), so the next `faire sync` of that stage sends
+it again from another copy. A distribution without a remote yet, such as a release never made,
+is reported as not created. The full list goes to `faire-verify.json` (`--report`).
+
+When the dataset sets a number of copies by hand, e.g. `git annex numcopies 2` or
+`* annex.numcopies=2` in `.gitattributes`, verify also reports files with fewer recorded
+copies. faire never sets it.
+
+To run it regularly, create a pipeline schedule on `dev` (CI/CD > Schedules) with the
+variable `FAIRE_VERIFY=1`: such a pipeline runs only a `verify` job, whose report is kept as
+an artifact. The job needs the storage credentials (e.g. `AWS_ACCESS_KEY_ID`) like sync does.
+Without `--fast`, each held file costs one request to the storage.
+
 ## Local collection cache
 
 Container images and other collections a rule reads (e.g. TemplateFlow) can be served from a
