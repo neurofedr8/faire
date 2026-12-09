@@ -34,7 +34,9 @@ run would do.
 - Default branch `base` for standard and derived datasets, `dev` for streams and the
   superdataset.
 - Protected branches: `base`, `dev`, `pilot`, `convert/*` and `convert-pilot/*` for datasets;
-  `dev` for streams; `dev`, `main` and `rel/*` for the superdataset. Protection also exposes
+  `dev` for streams; `dev`, `main` and `rel/*` for the superdataset. `git-annex` in every
+  project: it records where content is and the special remotes git-annex trusts, so nobody
+  may force-push it, and nobody merges into it. Protection also exposes
   protected CI variables to session branches. Nobody may merge into `dev` and `pilot`
   through GitLab: sessions reach them through the manual `merge` job (`faire merge`), which
   checks for an approval by someone other than faire's token user, so approvals work on every
@@ -58,6 +60,7 @@ Set on the root group:
 | `FAIRE_IMAGE` | image running every job: one with faire, DataLad, datalad-container, datalad-next (its `git-annex-remote-archivist` on the `PATH`, for archived samples) and git-annex, or a stock image plus `FAIRE_SETUP` |
 | `FAIRE_SETUP` | optional shell commands run first in every job, e.g. installing faire on `alpine:3` |
 | `FAIRE_ARTIFACTS_EXPIRE` | optional: how long report artifacts are kept (`expire_in`, default `30 days`) |
+| `FAIRE_CACHE_RUNNER` | optional: tag of the runner filling the local collection cache (see below); without it no `cache` job runs |
 
 Every job checks out the latest head of its branch (jobs of a wave push one after the other),
 resets `origin` to the project URL and removes the runner's `insteadOf` rules that rewrite
@@ -66,7 +69,8 @@ server URLs to the job token, so subdatasets and pushes authenticate with
 `.gitlab-ci.yml` and the rendered child pipelines share these steps
 (`faire.tasks.BEFORE_SCRIPT`).
 
-Pushes that must not start work skip CI: init's pushes, task pushes within a wave, `update`'s
+Pushes that must not start work skip CI: init's pushes (except those bringing the ma-DMP to
+the superdataset's `dev`, whose pipeline fills the collection cache), task pushes within a wave, `update`'s
 pushes to `base`, `dev` and `pilot`, tags, and pushes to release repositories on the same
 server. Pushes that end a wave, open or update a session, or record a release start one.
 
@@ -82,6 +86,72 @@ rule); a report's relative links to other artifact files then resolve too.
 
 Release distributions may be GitLab projects (`https://<server>/<path>.git`): faire creates
 them on first use. They carry git only, so their `wanted` content must live in git.
+
+## Verifying storage
+
+`faire verify` checks that each distribution's storage holds the annexed content of the
+checked-out branch (or `--ref …`) that its `wanted` expression selects:
+
+```
+faire verify                      # every distribution; exit 1 on any gap
+faire verify --distribution "Site storage" --ref dev --ref v1.0
+faire verify --fast               # location records only: no request to the storage
+```
+
+It reports per distribution the files wanted but never sent, and (without `--fast`) those
+recorded as held but found missing when asked, with `git annex fsck --fast --from`, which
+downloads nothing. It sends and drops nothing: content found missing is recorded as such and
+pushed to `origin` (`--no-push` keeps that local), so the next `faire sync` of that stage sends
+it again from another copy. A distribution without a remote yet, such as a release never made,
+is reported as not created. The full list goes to `faire-verify.json` (`--report`).
+
+When the dataset sets a number of copies by hand, e.g. `git annex numcopies 2` or
+`* annex.numcopies=2` in `.gitattributes`, verify also reports files with fewer recorded
+copies. faire never sets it.
+
+To run it regularly, create a pipeline schedule on `dev` (CI/CD > Schedules) with the
+variable `FAIRE_VERIFY=1`: such a pipeline runs only a `verify` job, whose report is kept as
+an artifact. The job needs the storage credentials (e.g. `AWS_ACCESS_KEY_ID`) like sync does.
+Without `--fast`, each held file costs one request to the storage.
+
+## Local collection cache
+
+Container images and other collections a rule reads (e.g. TemplateFlow) can be served from a
+RIA store on the runner host instead of being downloaded by every job. A job clones a
+collection from the store at the commit its dataset records and uses the store's annex
+objects in place: nothing is copied, and the run record is the same as without a cache. When
+the store lacks the commit or a needed file, the job warns and uses the online sources.
+
+Regular runners mount the store read-only and name it in their environment
+(`config.toml`):
+
+```toml
+[[runners]]
+  environment = ["FAIRE_COLLECTION_CACHE=ria+file:///data/faire-cache"]
+  [runners.docker]
+    volumes = ["/data/faire-cache:/data/faire-cache:ro"]
+```
+
+The store is filled by the `cache` job (`faire cache`) of the superdataset's `dev` pipeline,
+which runs whenever init brings a new ma-DMP there. It renders every dataset's template at the
+version the ma-DMP pins, mirrors each collection's branches and tags into the store and adds
+the files the container entries use inside collections: images, and `faire-input` paths
+without placeholders. It never removes anything, so one store serves several studies. It runs
+on a dedicated runner, the only one mounting the store read-write, tagged with the group
+variable `FAIRE_CACHE_RUNNER`; `limit = 1` keeps two studies from filling it at once:
+
+```toml
+[[runners]]
+  limit = 1
+  environment = ["FAIRE_COLLECTION_CACHE=ria+file:///data/faire-cache"]
+  [runners.docker]
+    volumes = ["/data/faire-cache:/data/faire-cache"]
+```
+
+Files a tool fetches on its own at run time are neither cached nor available from a cache
+clone: list them as `faire-input` (e.g.
+`code/templateflow/tpl-MNI152NLin2009cAsym/*_T1w.nii.gz`), which also records them in the run
+record.
 
 ## Testing against a GitLab instance
 

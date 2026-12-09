@@ -11,6 +11,7 @@ from faire.indexing import Indexer
 from faire.plan import Plan
 from faire.platform.fake import FakePlatform
 from faire.project import Project
+from faire.state import tree
 from test_tasks import received
 
 
@@ -242,3 +243,52 @@ def test_merge_approved_session(project, tmp_path):
     fake2, repo2, ds2, pr2 = session_ready(project, tmp_path / "b", "13")
     fake2.approve(repo2, pr2.number, "reviewer")
     assert L.merge_session(ds2, fake2, repo2, None, lambda: True) == "dev"
+
+
+def test_merge_session_moves_source_pointers(project, tmp_path):
+    # dev and the session point a stream at different commits, one descending from the other,
+    # and the merging clone has neither installed
+    from faire.branches import bump_source
+
+    fake, repo, ds, pr = session_ready(project, tmp_path, "14")
+    fake.approve(repo, pr.number, "reviewer")
+    path = "sourcedata/physio/a_Biopac01"
+    source = Dataset(project.path(path))
+    branch = "convert/subject-14_session-a"
+    for ref in ("dev", branch):
+        source.repo.call_git(["commit", "-q", "--allow-empty", "-m", f"more for {ref}"])
+        on(ds, ref)
+        assert bump_source(ds, path, source.repo.get_active_branch())
+        ds.repo.call_git(["push", "-q", "--no-verify", "origin", ref])
+    fresh = clone(source=str(project.path("rawdata")), path=str(tmp_path / "fresh"),
+                  result_renderer="disabled")
+    on(fresh, branch)
+    head = fresh.repo.get_hexsha()
+    assert L.merge_session(fresh, fake, repo, head) == "dev"
+    assert tree(fresh, "origin/dev")[path][1] == source.repo.get_hexsha()
+
+
+def test_merge_session_diverged_sources(project, tmp_path):
+    from faire.branches import bump_source
+
+    fake, repo, ds, pr = session_ready(project, tmp_path, "16")
+    fake.approve(repo, pr.number, "reviewer")
+    path = "sourcedata/physio/a_Biopac01"
+    source = Dataset(project.path(path))
+    main = source.repo.get_active_branch()
+    source.repo.call_git(["branch", "-f", "alt", main])
+    branch = "convert/subject-16_session-a"
+    for ref, name in (("dev", main), (branch, "alt")):
+        source.repo.call_git(["checkout", "-q", name])
+        source.repo.call_git(["commit", "-q", "--allow-empty", "-m", f"more for {ref}"])
+        on(ds, ref)
+        assert bump_source(ds, path, name)
+        ds.repo.call_git(["push", "-q", "--no-verify", "origin", ref])
+    source.repo.call_git(["checkout", "-q", main])
+    fresh = clone(source=str(project.path("rawdata")), path=str(tmp_path / "fresh"),
+                  result_renderer="disabled")
+    on(fresh, branch)
+    with pytest.raises(L.LifecycleError, match=f"{path} .*do not descend|do not descend.*{path}"):
+        L.merge_session(fresh, fake, repo, fresh.repo.get_hexsha())
+    assert fresh.repo.get_active_branch() == "dev"  # merge aborted, clone usable
+    assert not fresh.repo.call_git(["status", "--porcelain", "--untracked-files=no"]).strip()

@@ -321,6 +321,39 @@ def _fetch(ds: Dataset) -> None:
     ds.repo.call_git(["fetch", "-q", "origin"])
 
 
+def _fetch_sources(ds: Dataset, ref: str) -> None:
+    """Make the commits that ``HEAD`` and ``ref`` record for a subdataset available locally.
+
+    git merges a subdataset pointer only when it can read both commits and one descends from
+    the other; it conflicts when the subdataset is not installed or lacks a commit."""
+    ours, theirs = tree(ds, "HEAD"), tree(ds, ref)
+    for path, (kind, oid) in theirs.items():
+        mine = ours.get(path, (None, None))[1]
+        if kind != "commit" or mine in (None, oid):
+            continue
+        sub = ds.pathobj / path
+        if not (sub / ".git").exists():
+            ds.get(path, get_data=False, result_renderer="disabled")
+        repo = Dataset(sub).repo
+        for commit in (mine, oid):
+            try:
+                repo.call_git(["cat-file", "-e", f"{commit}^{{commit}}"])
+            except CommandError:
+                repo.call_git(["fetch", "-q", "origin"])
+
+
+def _diverged_sources(ds: Dataset) -> str:
+    """The subdatasets of a conflicted merge whose two commits do not descend from one
+    another, with those commits."""
+    out = []
+    for path in git(ds, "diff", "--name-only", "--diff-filter=U").split():
+        stages = {line.split()[2]: line.split()[1] for line in
+                  git(ds, "ls-files", "-u", "--", path).splitlines() if line.startswith("160000")}
+        if "2" in stages and "3" in stages:
+            out.append(f"{path} ({stages['2'][:8]} and {stages['3'][:8]})")
+    return ", ".join(out)
+
+
 def _remote_branches(ds: Dataset) -> set[str]:
     out = git(ds, "for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin/")
     return set(out.split())
@@ -408,6 +441,7 @@ def _merge_base_into(ds: Dataset, branch: str, ci: bool, resolve=None) -> bool:
     except CommandError:
         pass
     ds.repo.call_git(["checkout", "-q", "-B", branch, head])
+    _fetch_sources(ds, BASE)
     try:
         ds.repo.call_git(["merge", "-q", "--no-edit", "-m",
                           f"faire: merge {BASE} into {branch}", BASE])
@@ -624,11 +658,15 @@ def merge_session(ds: Dataset, platform, repository, checked: str | None = None,
     message = f"faire: merge {branch} into {target}\n\n" + "\n".join(trailers)
     for attempt in range(UPDATE_RETRIES):
         ds.repo.call_git(["checkout", "-q", "-B", target, f"refs/remotes/origin/{target}"])
+        _fetch_sources(ds, head)
         try:
             ds.repo.call_git(["merge", "-q", "--no-ff", "-m", message, head])
         except CommandError as exc:
+            diverged = _diverged_sources(ds)
             ds.repo.call_git(["merge", "--abort"])
-            raise LifecycleError(f"merging {branch} into {target} conflicts: {exc}") from exc
+            detail = (f"sources pointing at commits that do not descend from one another: "
+                      f"{diverged}; merge them in the source by hand" if diverged else str(exc))
+            raise LifecycleError(f"merging {branch} into {target} conflicts: {detail}") from exc
         try:
             _push(ds, target, ci=True)  # the target's pipeline syncs and triggers downstream
             break

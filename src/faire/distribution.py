@@ -7,13 +7,16 @@ references unavailable content; re-running transfers only what is missing.
 
 from __future__ import annotations
 
+import json
 import os
-from dataclasses import dataclass
+import re
+from dataclasses import asdict, dataclass, field
 
 from datalad.api import Dataset
+from datalad.runner.exception import CommandError
 
 from faire import remotes
-from faire.plan import Plan
+from faire.plan import STAGES, Plan
 from faire.project import DATASET_ID, INSTANCE
 
 
@@ -102,3 +105,181 @@ def release_refs(tag: str) -> list[str]:
     """Refs pushed to release remotes: the tag, and ``main`` at the tagged commit so that a
     plain clone of the release remote gets the latest release."""
     return [f"refs/tags/{tag}", f"refs/tags/{tag}^{{commit}}:refs/heads/main"]
+
+
+# -- verification -------------------------------------------------------------------------
+
+SHOWN = 10  # gap paths printed per remote; the report lists them all
+
+
+@dataclass
+class Verified:
+    """What one distribution's remote lacks of the content it wants on the checked refs."""
+    title: str
+    remote: str
+    state: str = "ok"  # ok, gaps, not created, history only, error
+    checked: int = 0
+    not_sent: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+    error: str = ""
+
+    def line(self) -> str:
+        if self.state in ("not created", "history only", "error"):
+            detail = f": {self.error}" if self.error else ""
+            return f"{self.title} ({self.remote}): {self.state}{detail}"
+        return (f"{self.title} ({self.remote}): {self.checked} checked, "
+                f"{len(self.not_sent)} not sent, {len(self.missing)} missing")
+
+
+@dataclass
+class Verification:
+    remotes: list[Verified]
+    lacking_copies: list[str] | None = None  # None: numcopies not set
+    numcopies: int | None = None
+
+    @property
+    def ok(self) -> bool:
+        return (all(v.state in ("ok", "not created", "history only") for v in self.remotes)
+                and not self.lacking_copies)
+
+    def lines(self) -> list[str]:
+        out = []
+        for v in self.remotes:
+            out.append(v.line())
+            for label, paths in (("not sent", v.not_sent), ("missing", v.missing)):
+                out += [f"  {label}: {p}" for p in paths[:SHOWN]]
+                if len(paths) > SHOWN:
+                    out.append(f"  ... and {len(paths) - SHOWN} more {label}")
+        if self.lacking_copies is not None:
+            out.append(f"numcopies {self.numcopies}: {len(self.lacking_copies)} files lacking "
+                       "copies")
+            out += [f"  lacking copies: {p}" for p in self.lacking_copies[:SHOWN]]
+            if len(self.lacking_copies) > SHOWN:
+                out.append(f"  ... and {len(self.lacking_copies) - SHOWN} more lacking copies")
+        return out
+
+    def as_dict(self) -> dict:
+        return {"ok": self.ok, "numcopies": self.numcopies,
+                "lacking_copies": self.lacking_copies,
+                "remotes": [asdict(v) for v in self.remotes]}
+
+
+def _records(ds: Dataset, args: list[str]) -> list[dict]:
+    """JSON records of a git-annex command, also when it reports failures."""
+    try:
+        out = ds.repo.call_annex([*args, "--json", "--json-error-messages"])
+    except CommandError as exc:
+        out = exc.stdout or ""
+        if not out.strip():
+            raise
+    return [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+
+
+def _files(ds: Dataset, refs: list[str], match: list[str]) -> dict[str, str]:
+    """key -> first path, of the annexed files of ``refs`` matching ``match``."""
+    found: dict[str, str] = {}
+    for ref in refs:
+        for r in _records(ds, ["find", f"--branch={ref}", *match]):
+            found.setdefault(r["key"], r["file"])
+    return found
+
+
+def _numcopies(ds: Dataset, refs: list[str]) -> int | None:
+    """The number of copies set by hand: globally, or in a ``.gitattributes`` of ``refs``."""
+    out = ds.repo.call_annex(["numcopies"]).strip()
+    if out.isdigit():
+        return int(out)
+    for ref in refs:
+        try:
+            hit = ds.repo.call_git(["grep", "-h", "annex.numcopies", ref, "--",
+                                    ":(glob)**/.gitattributes"], read_only=True)
+        except CommandError:  # no match
+            continue
+        found = re.search(r"annex\.numcopies=(\d+)", hit)
+        if found:
+            return int(found.group(1))
+    return None
+
+
+def _remote(ds: Dataset, t: Target) -> tuple[str, str]:
+    """(content remote, state) of a distribution: a known special remote is enabled, an
+    existing git repository added; nothing is created."""
+    target = remotes.content_target(ds, t.spec.name)
+    if target not in ds.repo.get_remotes():
+        if target in remotes.special_names(ds):
+            ds.repo.enable_remote(target)
+        elif remotes.kind(t.spec.url) in ("plain", "existing"):  # a git repository: add it
+            url = remotes.plain_target(t.spec.url)
+            try:
+                ds.repo.call_git(["ls-remote", "-q", url, "HEAD"], read_only=True)
+            except CommandError:
+                return target, "not created"
+            ds.repo.add_remote(target, url)
+        else:
+            return target, "not created"
+    if ds.config.get(f"remote.{target}.annex-ignore") == "true":
+        return target, "history only"
+    return target, "ok"
+
+
+def verify(plan: Plan, ds: Dataset, refs: list[str], only: str | None = None,
+           fast: bool = False, push: bool = True) -> Verification:
+    """Check each distribution's remote holds what it wants of ``refs``: recorded there
+    (location log) and, unless ``fast``, present when asked (``fsck --fast --from``, which
+    downloads nothing and corrects the location log, pushed to origin unless not ``push``)."""
+    found: dict[str, Target] = {}
+    for stage in STAGES:
+        try:
+            for t in targets(plan, ds, stage, only):
+                found.setdefault(t.spec.name, t)
+        except SyncError:  # no distribution titled ``only`` at this stage
+            continue
+    if only is not None and not found:
+        raise SyncError(f"{ds.config.get(DATASET_ID)} has no distribution titled {only!r}")
+    remotes.verify_all(ds)
+    results, probed = [], False
+    for t in found.values():
+        target, state = _remote(ds, t)
+        v = Verified(t.title, target, state)
+        results.append(v)
+        if state != "ok":
+            continue
+        k = remotes.kind(t.spec.url)
+        variable = None if fast or k not in remotes.EVERY_TRANSFER else next(
+            (e for e in remotes.CREDENTIALS[k] if not os.environ.get(e)), None)
+        if variable:
+            v.state, v.error = "error", f"needs {variable}"
+            continue
+        if target in remotes.special_names(ds):
+            remotes.verify(ds, target)
+        v.not_sent = sorted(_files(ds, refs, [f"--want-get-by={target}",
+                                              "--not", f"--in={target}"]).values())
+        held = _files(ds, refs, [f"--in={target}"])
+        v.checked = len(held)
+        if not fast and held:
+            probed = True
+            for ref in refs:
+                for r in _records(ds, ["fsck", "--fast", f"--from={target}",
+                                       f"--in={target}", f"--branch={ref}"]):
+                    if not r.get("success", True) and r.get("key") in held:
+                        v.missing.append(held[r["key"]])
+            v.missing = sorted(set(v.missing))
+        if v.not_sent or v.missing:
+            v.state = "gaps"
+    result = Verification(results)
+    result.numcopies = _numcopies(ds, refs)
+    if result.numcopies is not None:
+        result.lacking_copies = sorted(_files(ds, refs, ["--lackingcopies=1"]).values())
+    if probed and push:
+        skip = ["-o", "ci.skip"] if os.environ.get("GITLAB_CI") else []
+        for attempt in range(3):  # another job may have pushed git-annex meanwhile
+            ds.repo.call_git(["fetch", "-q", "origin",
+                              "+refs/heads/git-annex:refs/remotes/origin/git-annex"])
+            ds.repo.call_annex(["merge"])
+            try:
+                ds.repo.call_git(["push", "-q", "--no-verify", *skip, "origin", "git-annex"])
+                break
+            except CommandError:
+                if attempt == 2:
+                    raise
+    return result
