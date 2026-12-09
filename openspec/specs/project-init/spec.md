@@ -68,11 +68,15 @@ With a platform configured, init SHALL create a repository per dataset at `<grou
 - **THEN** its repository is `<group>/studyx`
 
 ### Requirement: Branches and platform policies
-Init SHALL create `base` as the default branch of each standard and derived dataset, with `dev` and `pilot` starting from it. It SHALL make `dev` the default branch of every platform repository, where pull requests go. It SHALL protect `base`, `dev`, `pilot` and session branches, require one approval to merge a session, and forbid squash merges.
+Init SHALL create `base` as the default branch of each standard and derived dataset, with `dev` and `pilot` starting from it. It SHALL make `dev` the default branch of every platform repository, where pull requests go. It SHALL protect `base`, `dev`, `pilot`, session branches and the `git-annex` branch of every repository, require one approval to merge a session, and forbid squash merges.
 
 #### Scenario: Base branch
 - **WHEN** init creates `bids`
 - **THEN** `base` is its default branch, holding the rendered template and source pointers, and `dev` and `pilot` start from it
+
+#### Scenario: git-annex branch protected
+- **WHEN** init creates any repository on the platform
+- **THEN** its `git-annex` branch is protected: only maintainers and faire push to it, nobody merges into it or force-pushes it
 
 #### Scenario: Squash forbidden
 - **WHEN** init configures a dataset repository

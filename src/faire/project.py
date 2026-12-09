@@ -41,6 +41,8 @@ PROTECTED = ("base", "dev", "pilot", "convert/*", "convert-pilot/*", "gen/*")
 # no merge through the platform: session targets, and generated proposals (pushed by faire)
 MERGED_BY_FAIRE = ("dev", "pilot", "gen/*")
 SUPERDATASET_PROTECTED = ("dev", "main", "rel/*")
+# in every repository: it records where content is and the special remotes git-annex trusts
+ANNEX_BRANCH = "git-annex"
 
 
 class InitError(RuntimeError):
@@ -284,6 +286,7 @@ class Project:
             # sessions reach dev and pilot only through `faire merge`
             mergeable = unit.is_superdataset or unit.instrument or pattern not in MERGED_BY_FAIRE
             platform.protect_branch(repo, pattern, mergeable=bool(mergeable))
+        platform.protect_branch(repo, ANNEX_BRANCH, mergeable=False)  # only pushed, never merged
         platform.set_merge_policy(repo)
 
     # -- reconcile -----------------------------------------------------------------------------

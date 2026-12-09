@@ -153,8 +153,9 @@ def test_platform_repositories(env):
     assert paths == {f"lab/study/{u}" for u in UNITS}
     bids = platform.get_repository("lab/study/rawdata")
     entry = platform.entry(bids)
-    assert entry.protected == {"base", "dev", "pilot", "convert/*", "convert-pilot/*", "gen/*"}
-    assert entry.merge_policy and entry.unmergeable == {"dev", "pilot", "gen/*"}
+    assert entry.protected == {"base", "dev", "pilot", "convert/*", "convert-pilot/*", "gen/*",
+                               "git-annex"}
+    assert entry.merge_policy and entry.unmergeable == {"dev", "pilot", "gen/*", "git-annex"}
     assert entry.variables == {}  # downstream comes from the tracked ma-DMP
     assert all(platform.entry(r).default_branch == "dev" for r in platform.list_repositories())
     sup = clone(source=platform.get_repository("lab/study/study").url,

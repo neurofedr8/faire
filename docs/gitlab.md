@@ -34,7 +34,9 @@ run would do.
 - Default branch `base` for standard and derived datasets, `dev` for streams and the
   superdataset.
 - Protected branches: `base`, `dev`, `pilot`, `convert/*` and `convert-pilot/*` for datasets;
-  `dev` for streams; `dev`, `main` and `rel/*` for the superdataset. Protection also exposes
+  `dev` for streams; `dev`, `main` and `rel/*` for the superdataset. `git-annex` in every
+  project: it records where content is and the special remotes git-annex trusts, so nobody
+  may force-push it, and nobody merges into it. Protection also exposes
   protected CI variables to session branches. Nobody may merge into `dev` and `pilot`
   through GitLab: sessions reach them through the manual `merge` job (`faire merge`), which
   checks for an approval by someone other than faire's token user, so approvals work on every
