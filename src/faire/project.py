@@ -172,20 +172,13 @@ class Project:
 
     # -- creation ------------------------------------------------------------------------------
 
-    def _context(self, unit: Unit) -> dict[str, str]:
-        ctx = {"dataset_id": unit.dataset.id, "title": unit.dataset.title}
-        if unit.instrument:
-            ctx |= {"site": unit.instrument.site, "instrument_id": unit.instrument.instrument_id,
-                    "instance": unit.instrument.instance}
-        return ctx
-
     def _create(self, unit: Unit) -> None:
         template = unit.dataset.template
         path = self.path(unit)
         branches = _branches(unit)
         with tempfile.TemporaryDirectory() as tmp:
             rendered = Path(tmp) / "rendered"
-            templates.render(template, rendered, self._context(unit))  # fails before creating
+            templates.render(template, rendered, templates.context(unit))  # fails before creating
             # fake dates must hold from the first commit, so they are enabled at creation
             ds = create(path=str(path), fake_dates=templates.fake_dates(rendered), **_quiet())
             try:
@@ -282,9 +275,9 @@ class Project:
         repo = platform.ensure_repository(self.location(unit))
         if "origin" not in ds.repo.get_remotes():
             ds.repo.call_git(["remote", "add", "origin", repo.url])
-        skip = ["-o", "ci.skip"] if platform.name == "gitlab" else []  # creating starts nothing
         with platform.git_auth():
-            ds.repo.call_git(["push", *skip, "origin", *branches, "git-annex"])
+            for options, refs in creation_pushes(unit, branches, platform.name):
+                ds.repo.call_git(["push", *options, "origin", *refs])
         platform.set_default_branch(repo, default_branch(unit))
         for pattern in (SUPERDATASET_PROTECTED if unit.is_superdataset
                         else STREAM_BRANCHES if unit.instrument else PROTECTED):
@@ -438,6 +431,16 @@ def set_submodule_url(ds: Dataset, sub: str, url: str) -> None:
                           f"submodule.{sub}.datalad-url"], expect_fail=True)
     except CommandError:
         pass
+
+
+def creation_pushes(unit: Unit, branches: tuple[str, ...],
+                    platform_name: str) -> list[tuple[list[str], list[str]]]:
+    """(push options, refs) publishing a new repository. Creating starts nothing, but the
+    superdataset's ``dev``, which brings the ma-DMP: its pipeline fills the collection cache."""
+    skip = ["-o", "ci.skip"] if platform_name == "gitlab" else []
+    started = ["dev"] if unit.is_superdataset and "dev" in branches else []
+    pushes = [(skip, [b for b in branches if b not in started] + ["git-annex"])]
+    return pushes + [([], started)] if started else pushes
 
 
 def dataset_plan(ds: Dataset) -> tuple[Plan | None, Unit | None]:

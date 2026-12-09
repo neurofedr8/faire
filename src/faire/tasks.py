@@ -22,7 +22,7 @@ from datalad.runner.exception import CommandError
 
 from faire import remotes
 from faire.branches import checkout_sources
-from faire.containers import entries, get_image
+from faire.containers import entries, get_image, install_cached
 from faire.rules import Artifacts, Check, configured, expand, load, proposals
 from faire.state import (
     BASE,
@@ -129,12 +129,13 @@ def run_task(ds: Dataset, task_id: str, push: bool = True) -> str:
     rule = rules[name]
     branch = active_branch(ds)
     checkout_sources(ds)
+    entities = parse_label(label)
+    install_cached(ds, _needs(ds, name, rule.inputs, entities))
     state = rule_state(ds, rules, rule, label, branch)
     if not state.present:
         return "no-inputs"
     if not state.due:
         return "up-to-date"
-    entities = parse_label(label)
     message = f"faire: {name} {label}\n\n{TRAILER_RULE}: {name}\n{TRAILER_SAMPLE}: {label}"
     if os.environ.get("GITHUB_ACTIONS"):
         message += "\n\n[skip ci]"
@@ -348,6 +349,7 @@ def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | N
             results.append(CheckResult(check.name, check.blocking, True,
                                        f"{blocker} did not pass", [], applies=False))
             continue
+        install_cached(ds, _needs(ds, check.name, check.inputs, entities))
         reason = not_applicable(ds, check, entities)
         if reason:
             results.append(CheckResult(check.name, check.blocking, True,
@@ -373,6 +375,12 @@ def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | N
         if not results[-1].passed:
             failed.add(check.name)
     return results
+
+
+def _needs(ds: Dataset, name: str, inputs, entities: dict[str, str]) -> list[str]:
+    """Image and expanded inputs of container entry ``name``, relative to the dataset."""
+    image = entries(ds)[name].get("image")
+    return ([image] if isinstance(image, str) else []) + [expand(p, entities) for p in inputs]
 
 
 def _check_order(checks: list[Check], alone: bool) -> list[Check]:
@@ -453,12 +461,14 @@ class Pipeline:
 
 def pipeline(ds: Dataset, branch: str, stage: str = "collection",
              downstream: tuple[str, ...] = (), sync: bool = False,
-             superdataset: bool = False, previews: tuple[str, ...] = ()) -> Pipeline:
+             superdataset: bool = False, previews: tuple[str, ...] = (),
+             cache_runner: str | None = None) -> Pipeline:
     """The pipeline of ``branch``: ``update`` on ``base``; sync and downstream triggers on
     ``dev`` (pilots do not cascade); ``faire propose`` on ``pilot`` when the dataset has
     proposal entries; tasks then status, or the applicable checks, a manual merge (and use as
     pilot) and the ``previews`` triggers when nothing is due, on a session branch; release on the
-    superdataset's ``rel/*`` and tagging on its ``main``; nothing elsewhere."""
+    superdataset's ``rel/*`` and tagging on its ``main``, and on its ``dev`` the collection
+    cache fill on ``cache_runner`` (a runner tag) when given; nothing elsewhere."""
     from faire import lifecycle as L
 
     if superdataset and branch.startswith("rel/"):
@@ -470,7 +480,11 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
         return Pipeline(jobs=[("update", "faire run --task update")])
     if branch == "dev":
         jobs = [("sync-accepted", "faire sync --stage accepted")] if sync else []
-        return Pipeline(jobs=jobs, downstream=downstream)
+        runners = {}
+        if superdataset and cache_runner:
+            jobs.append(("cache", "faire cache"))
+            runners["cache"] = cache_runner
+        return Pipeline(jobs=jobs, job_runners=runners, downstream=downstream)
     if branch == "pilot":
         found = proposals(ds)
         runners = [e.runner for e in found.values() if e.runner]

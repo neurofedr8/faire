@@ -290,3 +290,36 @@ def test_cli_local(env):
     assert first.exit_code == 0, first.output
     second = runner.invoke(main, ["init", str(dmp), "--workdir", str(env.root / "w")])
     assert second.exit_code == 0 and "no change" in second.output
+
+
+def test_dmp_pushes_start_superdataset_pipeline(env, monkeypatch):
+    from faire import layout
+
+    plan = Plan.from_document(env.doc())
+    sup = layout.superdataset(plan)
+    bids = next(u for u in layout.units(plan) if u.logical == "rawdata")
+    # creation starts nothing, but the superdataset's dev (its pipeline fills the cache)
+    assert P.creation_pushes(sup, ("dev", "main"), "gitlab") == [
+        (["-o", "ci.skip"], ["main", "git-annex"]), ([], ["dev"])]
+    assert P.creation_pushes(bids, ("base", "dev", "pilot"), "gitlab") == [
+        (["-o", "ci.skip"], ["base", "dev", "pilot", "git-annex"])]
+    # an updated ma-DMP reaches the superdataset's dev with a push that starts a pipeline
+    from datalad.support.gitrepo import GitRepo
+
+    platform = FakePlatform(env.root / "platform")
+    doc = env.doc()
+    proj, _ = run(env, doc, platform=platform)
+    pushes = []
+    call_git = GitRepo.call_git
+
+    def recording(self, args, *a, **k):
+        if args[:1] == ["push"]:
+            pushes.append((self.path, args))
+        return call_git(self, args, *a, **k)
+
+    monkeypatch.setattr(GitRepo, "call_git", recording)
+    doc["dmp"]["title"] = "renamed study"
+    run(env, doc, platform=platform)
+    to_sup = [args for path, args in pushes if path == str(proj.path(sup))]
+    assert to_sup and all("ci.skip" not in args for args in to_sup)
+    assert any("HEAD:refs/heads/dev" in args for args in to_sup)

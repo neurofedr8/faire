@@ -251,7 +251,8 @@ def plan_cmd(dataset_path, ci_render, stage, project_path) -> None:
     from faire.rules import RuleError
 
     try:
-        pipe = T.pipeline(ds, branch, stage, downstream, sync, superdataset, previews)
+        pipe = T.pipeline(ds, branch, stage, downstream, sync, superdataset, previews,
+                          cache_runner=os.environ.get("FAIRE_CACHE_RUNNER") or None)
     except (T.TaskError, RuleError) as exc:
         raise click.ClickException(str(exc)) from exc
     for name, reason in pipe.skipped:
@@ -492,6 +493,29 @@ def propose_cmd(dataset_path) -> None:
     except L.LifecycleError as exc:
         raise click.ClickException(str(exc)) from exc
     for line in lines or ["no proposal entries"]:
+        click.echo(line)
+
+
+@main.command("cache")
+@click.option("--dataset", "dataset_path", default=".", type=click.Path(file_okay=False),
+              help="The superdataset, holding the ma-DMP.")
+def cache_cmd(dataset_path) -> None:
+    """Fill the local collection cache (FAIRE_COLLECTION_CACHE) with what the study uses."""
+    from pathlib import Path
+
+    from faire.cache import fill
+    from faire.containers import ContainerError
+    from faire.plan import Plan, load_document
+    from faire.project import DMP_FILE
+
+    dmp = Path(dataset_path) / DMP_FILE
+    if not dmp.is_file():
+        raise click.ClickException(f"no {DMP_FILE} in {dataset_path}")
+    try:
+        lines = fill(Plan.from_document(load_document(dmp)))
+    except ContainerError as exc:
+        raise click.ClickException(str(exc)) from exc
+    for line in lines:
         click.echo(line)
 
 

@@ -12,6 +12,7 @@ from datalad.runner.coreprotocols import StdOutCapture
 from datalad.runner.exception import CommandError
 from datalad.runner.gitrunner import GitWitlessRunner
 
+from faire.layout import Unit
 from faire.plan import Template
 
 ANSWERS_FILE = ".copier-answers.yml"
@@ -38,6 +39,26 @@ def render(template: Template, dest: Path, context: dict[str, Any]) -> None:
         raise TemplateError(
             f"cannot render {template.repository} at {template.version}: {exc}"
         ) from exc
+
+
+def context(unit: Unit) -> dict[str, str]:
+    """What a template sees of the repository it renders, besides its answers."""
+    ctx = {"dataset_id": unit.dataset.id, "title": unit.dataset.title}
+    if unit.instrument:
+        ctx |= {"site": unit.instrument.site, "instrument_id": unit.instrument.instrument_id,
+                "instance": unit.instrument.instance}
+    return ctx
+
+
+def read_config(config_file: Path) -> dict[str, str | tuple[str, ...]]:
+    """A git-config file: key -> value, or tuple of values for a multi-valued key."""
+    out = GitWitlessRunner().run(["git", "config", "-f", str(config_file), "--list", "-z"],
+                                 protocol=StdOutCapture)["stdout"]
+    config: dict[str, list[str]] = {}
+    for item in filter(None, out.split("\0")):
+        key, _, value = item.partition("\n")
+        config.setdefault(key, []).append(value)
+    return {k: v[0] if len(v) == 1 else tuple(v) for k, v in config.items()}
 
 
 def fake_dates(rendered: Path) -> bool:
