@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 dependencies = [
   "click>=8.5.1",
   "datalad>=1.8.0",
-  "datalad-container>=1.2.6",
+  "datalad-container>=1.2.7",
   "datalad-next @ git+https://github.com/neurofedr8/datalad-next@fix/io_close_bug",
   "copier>=9.19.1",
   "jsonschema>=4.26.0",
