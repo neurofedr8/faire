@@ -81,6 +81,7 @@ class Dataset:
     instruments: tuple[Instrument, ...]
     distributions: tuple[Distribution, ...]
     preview: bool = False  # also follows its sources' open sessions
+    meta: dict[str, Any] = field(default_factory=dict)  # for templates, see dataset_meta
 
     @property
     def is_stream(self) -> bool:
@@ -132,6 +133,7 @@ class Plan:
                     for dist in d.get("distribution", [])
                 ),
                 preview=bool(dext.get("preview", False)),
+                meta=dataset_meta(dmp, d, ids),
             )
             datasets[ds.id] = ds
         return cls(
@@ -161,6 +163,39 @@ class Plan:
 def sample_label(entities: dict[str, str], order: tuple[str, ...]) -> str:
     """Stable text form of a sample, e.g. ``subject-01_session-a``."""
     return "_".join(f"{name}-{entities[name]}" for name in order)
+
+
+def dataset_meta(dmp: dict[str, Any], dataset: dict[str, Any],
+                 plan_ids: set[str]) -> dict[str, Any]:
+    """What templates see of the ma-DMP as ``meta``. Every key is always present, empty when
+    the plan has no value, so that each template chooses its own fallback."""
+    contact = dmp.get("contact", {})
+    people = [*dataset.get("creator", []), *dmp.get("contributor", [])]
+    licenses = [
+        entry["license_ref"]
+        for dist in dataset.get("distribution", [])
+        if "release" in dist["faire"]["stage"]  # one stage or a list of them
+        for entry in dist.get("license", [])
+    ]
+    funding = [
+        ", ".join(f[key]["identifier"] for key in ("funder_id", "grant_id") if key in f)
+        for project in dmp.get("project", [])
+        for f in project.get("funding", [])
+    ]
+    external = [
+        link["identifier"]
+        for link in dataset.get("related_identifier", [])
+        if link.get("relation_type") == DERIVED_FROM and link.get("type") != "other"
+        and link.get("identifier") not in plan_ids
+    ]
+    return {
+        "contact": {"name": contact.get("name", ""), "mbox": contact.get("mbox", "")},
+        "description": dataset.get("description") or dmp.get("description") or "",
+        "authors": list(dict.fromkeys(person["name"] for person in people)),
+        "license": licenses[0] if licenses else "",
+        "funding": funding,
+        "external_sources": external,
+    }
 
 
 def source_ids(dataset: dict[str, Any], plan_ids: set[str]) -> list[str]:

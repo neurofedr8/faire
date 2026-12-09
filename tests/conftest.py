@@ -198,6 +198,10 @@ def commits(path: Path) -> str:
 
 REFERENCE = Path(__file__).parents[1] / "templates"
 
+# `meta` of a plan with a contact and nothing else
+EMPTY_META = {"contact": {"name": "x", "mbox": "x@example.org"}, "description": "",
+              "authors": [], "license": "", "funding": [], "external_sources": []}
+
 
 def git_template_dir(src: Path, dest: Path, tag: str = "v0.1.0") -> str:
     files = {str(p.relative_to(src)): p.read_text() for p in src.rglob("*") if p.is_file()}

@@ -4,9 +4,16 @@ from pathlib import Path
 import pytest
 from datalad.api import Dataset
 
-from conftest import reference_doc, write_doc
+from conftest import (
+    EMPTY_META,
+    REFERENCE,
+    git_template_dir,
+    reference_doc,
+    write_doc,
+)
+from faire import templates
 from faire.containers import entries
-from faire.plan import Plan
+from faire.plan import Plan, Template
 from faire.project import Project
 
 
@@ -75,3 +82,33 @@ def test_ci_configuration_matches_rendered_jobs():
     for path in found:
         config = yaml.safe_load(path.read_text())
         assert config["faire-plan"]["before_script"] == BEFORE_SCRIPT, path.parent.name
+
+
+@pytest.mark.parametrize("name", ["base", "standard", "derivative", "superdataset"])
+def test_readme_shows_plan_metadata(tmp_path, name):
+    repository = git_template_dir(REFERENCE / name, tmp_path / name)
+    data = {"collection_url": "https://example.org/c.git", "collection_revision": "v1"}
+
+    def readme(out, meta):
+        templates.render(Template(repository, "v0.1.0", data), tmp_path / out,
+                         {"title": "T", "meta": meta})
+        return (tmp_path / out / "README.md").read_text()
+
+    missing = readme("missing", EMPTY_META)
+    assert "Contact: x <x@example.org>" in missing and "TODO: describe the" in missing
+    described = readme("described", EMPTY_META | {"description": "Scans of a phantom."})
+    assert "Scans of a phantom." in described and "TODO: describe" not in described
+
+
+def test_template_guide_examples():
+    """The examples of base/TEMPLATE.md render with a plan holding only a contact."""
+    import json
+    import re
+
+    from jinja2.sandbox import SandboxedEnvironment
+
+    text = (REFERENCE / "base" / "TEMPLATE.md").read_text()
+    fallback, as_json = (SandboxedEnvironment().from_string(block).render(meta=EMPTY_META)
+                         for block in re.findall(r"```jinja\n(.*?)```", text, re.S))
+    assert fallback == "TODO: describe the dataset."
+    assert json.loads(as_json) == {"Authors": ["TODO: authors"]}
