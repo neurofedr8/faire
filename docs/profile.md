@@ -17,8 +17,10 @@ Full example: [`examples/madmp/single_site.json`](https://github.com/neurofedr8/
 A template repository can offer a questionnaire that writes a first plan:
 
 ```
-faire bootstrap https://github.com/neurofedr8/faire-bids.git dmp.json
+faire bootstrap https://github.com/neurofedr8/faire-bids.git dmp.json --vcs-ref main
 ```
+
+`--vcs-ref main` is needed until faire-bids has a release newer than `v0.1.0`.
 
 faire asks the questions in the terminal, writes `dmp.json` (never over an existing file),
 and checks it as `faire validate` does. An invalid plan is kept, to be corrected by hand.
