@@ -2,6 +2,7 @@
 
 import json
 import sys
+from pathlib import Path
 
 import click
 
@@ -30,6 +31,11 @@ def main(ctx) -> None:
 @click.argument("dmp_file", type=click.Path(exists=True, dir_okay=False))
 def validate_cmd(dmp_file: str) -> None:
     """Check DMP_FILE against RDA DMP v1.3 and the faire profile."""
+    _validate_file(dmp_file)
+
+
+def _validate_file(dmp_file) -> None:
+    """Report every violation of DMP_FILE and exit non-zero on any."""
     try:
         doc = load_document(dmp_file)
     except json.JSONDecodeError as e:
@@ -41,6 +47,47 @@ def validate_cmd(dmp_file: str) -> None:
     if violations:
         sys.exit(1)
     click.echo(f"{dmp_file}: valid")
+
+
+@main.command("bootstrap")
+@click.argument("repository")
+@click.argument("dmp_file", type=click.Path(dir_okay=False, path_type=Path),
+                default="dmp.json")
+@click.option("--vcs-ref", help="Template tag, branch or commit (default: the latest tag).")
+@click.option("--data", "data", multiple=True, metavar="NAME=VALUE",
+              help="Answer a question in advance; may be repeated.")
+@click.option("--data-file", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help="YAML file of answers given in advance.")
+@click.option("--defaults", is_flag=True, help="Ask nothing: unanswered questions take "
+              "their default.")
+def bootstrap_cmd(repository, dmp_file, vcs_ref, data, data_file, defaults) -> None:
+    """Write a first ma-DMP to DMP_FILE from the questions of REPOSITORY's `dmp` template."""
+    import yaml
+
+    from faire.templates import TemplateError, render_dmp
+
+    if dmp_file.exists():
+        raise click.ClickException(f"{dmp_file} exists: not overwritten")
+    if not dmp_file.parent.is_dir():
+        raise click.ClickException(f"no directory {dmp_file.parent}")
+    answers = {}
+    if data_file:
+        answers = yaml.safe_load(data_file.read_text(encoding="utf-8")) or {}
+        if not isinstance(answers, dict):
+            raise click.UsageError("--data-file must map question names to answers")
+    for item in data:
+        name, sep, value = item.partition("=")
+        if not sep:
+            raise click.UsageError(f"--data {item!r} is not NAME=VALUE")
+        answers[name] = value
+    try:
+        text = render_dmp(repository, vcs_ref, answers, defaults)
+    except TemplateError as exc:
+        raise click.ClickException(str(exc)) from exc
+    with open(dmp_file, "x", encoding="utf-8") as f:  # kept even if invalid, to be edited
+        f.write(text)
+    click.echo(f"wrote {dmp_file}")
+    _validate_file(dmp_file)
 
 
 def _platform(kind: str, group: str | None, url: str | None):
