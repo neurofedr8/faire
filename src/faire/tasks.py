@@ -23,6 +23,7 @@ from datalad.runner.exception import CommandError
 from faire import remotes
 from faire.branches import checkout_sources
 from faire.containers import entries, get_image, install_cached
+from faire.merging import drivers
 from faire.rules import Artifacts, Check, configured, expand, load, proposals
 from faire.state import (
     BASE,
@@ -234,7 +235,8 @@ def publish(ds: Dataset, branch: str, ci: bool = False) -> None:
             ds.repo.call_git(["fetch", "-q", "origin",
                               f"+refs/heads/{branch}:refs/remotes/origin/{branch}",
                               "+refs/heads/git-annex:refs/remotes/origin/git-annex"])
-            ds.repo.call_git(["merge", "-q", "--no-edit", f"refs/remotes/origin/{branch}"])
+            with drivers(ds, keep="theirs"):  # what is already pushed stays
+                ds.repo.call_git(["merge", "-q", "--no-edit", f"refs/remotes/origin/{branch}"])
             ds.repo.call_annex(["merge"])
 
 

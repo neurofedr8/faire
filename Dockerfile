@@ -28,5 +28,9 @@ RUN uv venv /opt/faire --python /usr/bin/python3 \
  && apptainer --version \
  && git-annex version >/dev/null
 
+# faire's merge drivers, for merges run by hand in the container too
+RUN git config --system merge.faire-tsv.driver "faire merge-driver tsv %O %A %B %P" \
+ && git config --system merge.faire-json.driver "faire merge-driver json %O %A %B %P"
+
 ENTRYPOINT ["faire"]
 CMD ["--help"]

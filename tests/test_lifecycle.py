@@ -268,6 +268,33 @@ def test_merge_session_moves_source_pointers(project, tmp_path):
     assert tree(fresh, "origin/dev")[path][1] == source.repo.get_hexsha()
 
 
+MERGE_ATTRIBUTES = ("*.tsv merge=faire-tsv\n*.json merge=faire-json\n"
+                    "*.json annex.largefiles=nothing\n"  # a driver cannot merge annexed files
+                    "/subjects.tsv faire-conflict=keep\n")
+
+
+def test_two_sessions_write_the_same_table(project, tmp_path):
+    ready = {n: session_ready(project, tmp_path / n, n) for n in ("17", "18")}
+    sessions = []
+    for subject, age in (("17", "25"), ("18", "26")):
+        fake, repo, ds, pr = ready[subject]
+        fake.approve(repo, pr.number, "reviewer")
+        on(ds, pr.source)  # opening the later session moved base into the earlier one
+        attributes = Path(ds.path) / ".gitattributes"
+        attributes.write_text(attributes.read_text() + MERGE_ATTRIBUTES)
+        (Path(ds.path) / "subjects.tsv").write_text(f"participant_id\tage\nsub-x\t{age}\n")
+        (Path(ds.path) / "subjects.json").write_text(json.dumps({subject: 1}, indent=2) + "\n")
+        ds.save(path=[".gitattributes", "subjects.tsv", "subjects.json"], message="shared files",
+                result_renderer="disabled")
+        ds.repo.call_git(["push", "-q", "--no-verify", "origin", ds.repo.get_active_branch()])
+        sessions.append((fake, repo, ds))
+    for fake, repo, ds in sessions:
+        assert L.merge_session(ds, fake, repo, ds.repo.get_hexsha()) == "dev"
+    ds = sessions[-1][2]
+    assert (Path(ds.path) / "subjects.tsv").read_text() == "participant_id\tage\nsub-x\t25\n"
+    assert json.loads((Path(ds.path) / "subjects.json").read_text()) == {"17": 1, "18": 1}
+
+
 def test_merge_session_diverged_sources(project, tmp_path):
     from faire.branches import bump_source
 

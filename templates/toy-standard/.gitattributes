@@ -1,3 +1,4 @@
 * annex.backend=SHA256E
 * annex.largefiles=(not(mimetype=text/*))
-*.tsv merge=union
+*.tsv merge=faire-tsv
+*.json merge=faire-json

@@ -26,6 +26,7 @@ from datalad.api import Dataset
 from datalad.runner.exception import CommandError
 
 from faire.branches import bump_source, checkout_sources
+from faire.merging import drivers
 from faire.project import DMP_COPY
 from faire.rules import expand, load, proposals
 from faire.state import (
@@ -443,8 +444,9 @@ def _merge_base_into(ds: Dataset, branch: str, ci: bool, resolve=None) -> bool:
     ds.repo.call_git(["checkout", "-q", "-B", branch, head])
     _fetch_sources(ds, BASE)
     try:
-        ds.repo.call_git(["merge", "-q", "--no-edit", "-m",
-                          f"faire: merge {BASE} into {branch}", BASE])
+        with drivers(ds, keep="ours"):
+            ds.repo.call_git(["merge", "-q", "--no-edit", "-m",
+                              f"faire: merge {BASE} into {branch}", BASE])
     except CommandError as exc:
         conflicted = git(ds, "diff", "--name-only", "--diff-filter=U").split()
         fixes = {p: resolve(p) for p in conflicted} if resolve else {}
@@ -660,7 +662,8 @@ def merge_session(ds: Dataset, platform, repository, checked: str | None = None,
         ds.repo.call_git(["checkout", "-q", "-B", target, f"refs/remotes/origin/{target}"])
         _fetch_sources(ds, head)
         try:
-            ds.repo.call_git(["merge", "-q", "--no-ff", "-m", message, head])
+            with drivers(ds, keep="ours"):
+                ds.repo.call_git(["merge", "-q", "--no-ff", "-m", message, head])
         except CommandError as exc:
             diverged = _diverged_sources(ds)
             ds.repo.call_git(["merge", "--abort"])
@@ -763,7 +766,8 @@ def _propose_branch(ds: Dataset, platform, repository, name: str, remote: set[st
     ds.repo.call_git(["checkout", "-q", "-B", branch, start])
     before = ds.repo.get_hexsha()
     try:
-        ds.repo.call_git(["merge", "-q", "--no-ff", "-m", f"faire: merge {gen}", gen])
+        with drivers(ds):
+            ds.repo.call_git(["merge", "-q", "--no-ff", "-m", f"faire: merge {gen}", gen])
     except CommandError as exc:
         conflicts = ds.repo.call_git(["diff", "--name-only", "--diff-filter=U"]).split()
         ds.repo.call_git(["merge", "--abort"])

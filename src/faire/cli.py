@@ -474,6 +474,23 @@ def merge_cmd(dataset_path, pilot) -> None:
     click.echo(f"merged into {target}")
 
 
+@main.command("merge-driver", hidden=True)
+@click.argument("kind", type=click.Choice(["tsv", "json"]))
+@click.argument("base")
+@click.argument("ours")
+@click.argument("theirs")
+@click.argument("path")
+def merge_driver_cmd(kind, base, ours, theirs, path) -> None:
+    """git merge driver: `faire merge-driver KIND %O %A %B %P`."""
+    from faire.merging import Conflict, run_driver
+
+    try:
+        run_driver(kind, base, ours, theirs, path)
+    except Conflict as exc:
+        click.echo(f"faire: {path}: {exc}", err=True)
+        sys.exit(1)
+
+
 @main.command("propose")
 @click.option("--dataset", "dataset_path", default=".", type=click.Path(file_okay=False))
 def propose_cmd(dataset_path) -> None:
