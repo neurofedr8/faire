@@ -11,24 +11,43 @@ How a remote is created follows from the URL:
   under ``<fileprefix>annex/``. A stream's instances each store under
   ``<fileprefix><instance>/``.
 - other ``datalad-annex::`` URLs: not supported yet.
+- ``https://huggingface.co/datasets/<org>/<name>``: one git-lfs special remote carrying
+  history and content, with an LFS mirror of each pushed branch (:mod:`faire.lfsmirror`).
 - anything else must already exist and is added as is.
 """
 
 from __future__ import annotations
 
+import json
+import os
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, urlopen
 
 from datalad.api import Dataset
 
-from faire.plan import DATALAD_ANNEX, Distribution, annex_parameters, s3_parameters
+from faire import lfsmirror
+from faire.plan import (
+    DATALAD_ANNEX,
+    Distribution,
+    annex_parameters,
+    is_huggingface,
+    s3_parameters,
+)
 
 # the git-annex group of the remotes serving files from archives (datalad-next's archivist)
 ARCHIVE_GROUP = "faire-archive"
 # remote kinds giving each dataset its own location from the instance's URL
 PER_DATASET_KINDS = ("ria", "s3", "plain")
+MIRRORS = "refs/faire/lfs/"  # local LFS mirror refs, pushed as <branch>-lfs
+# what the commit Hugging Face creates a repository with may hold
+HF_INITIAL = {".gitattributes", "README.md"}
+# reads the token from the environment at each use: it is never written anywhere
+HF_HELPER = ('!f() { test "$1" = get && echo username=faire && '
+             'echo "password=$HF_TOKEN"; }; f')
 
 
 class RemoteError(RuntimeError):
@@ -72,9 +91,10 @@ CREDENTIALS = {
     "gin": ("DATALAD_CREDENTIAL_GIN_TOKEN",),
     "platform": ("FAIRE_GITLAB_TOKEN",),
     "s3": ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"),
+    "hf": ("HF_TOKEN",),
 }
 # kinds whose credentials are not stored with the remote: needed for every transfer
-EVERY_TRANSFER = {"s3"}
+EVERY_TRANSFER = {"s3", "hf"}
 
 
 def s3_subprefix(url: str, sub: str) -> str:
@@ -103,7 +123,7 @@ def s3_initremote(name: str, url: str) -> list[str]:
 
 
 def kind(url: str, platform_host: str | None = None) -> str:
-    """How a remote at ``url`` is created: ria, s3, plain, gin, platform, datalad-annex,
+    """How a remote at ``url`` is created: ria, s3, hf, plain, gin, platform, datalad-annex,
     existing."""
     if url.startswith("ria+"):
         return "ria"
@@ -111,6 +131,8 @@ def kind(url: str, platform_host: str | None = None) -> str:
         return "s3"
     if url.startswith("datalad-annex::"):
         return "datalad-annex"
+    if is_huggingface(url):
+        return "hf"
     host = host_of(url)
     if host in FORGES:
         return FORGES[host]
@@ -178,8 +200,12 @@ def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=No
     ``storage_only`` applies to RIA stores and S3: early stages keep git history on the
     platform. ``alias`` names the dataset in a RIA store.
     """
+    if kind(spec.url) == "hf":
+        authenticate(spec.url)
     if spec.name not in ds.repo.get_remotes() and spec.name in special_names(ds):
         ds.repo.enable_remote(spec.name)
+        if kind(spec.url) == "hf":
+            _fetch_branches(ds, spec.name)
     elif spec.name not in ds.repo.get_remotes():
         platform_host = host_of(platform.url) if platform and hasattr(platform, "url") else None
         k = kind(spec.url, platform_host)
@@ -213,6 +239,11 @@ def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=No
                     ds.config.set(f"remote.{spec.name}.annex-ignore", "true", scope="local")
                     ds.config.set(f"remote.{spec.name}.datalad-publish-depends", storage,
                                   scope="local")
+            elif k == "hf":
+                ensure_hf_repository(spec.url)
+                ds.repo.call_annex(["initremote", spec.name, "type=git-lfs", f"url={spec.url}",
+                                    "encryption=none", "autoenable=true"])
+                _fetch_branches(ds, spec.name)
             elif k == "datalad-annex":
                 raise RemoteError(
                     f"{spec.name}: datalad-annex:: URLs need the datalad-next extension"
@@ -224,6 +255,86 @@ def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=No
         except Exception as exc:
             raise RemoteError(f"cannot create remote {spec.name} at {spec.url}: {exc}") from exc
     enforce_wanted(ds, spec)
+
+
+def authenticate(url: str) -> None:
+    """Have git and git-annex use ``HF_TOKEN`` for ``url``, for this process only."""
+    parts = urlsplit(url)
+    key = f"credential.{parts.scheme}://{parts.netloc}.helper"
+    count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    if any(os.environ.get(f"GIT_CONFIG_KEY_{n}") == key for n in range(count)):
+        return
+    for value in ("", HF_HELPER):  # the empty value drops any other helper
+        os.environ[f"GIT_CONFIG_KEY_{count}"] = key
+        os.environ[f"GIT_CONFIG_VALUE_{count}"] = value
+        count += 1
+    os.environ["GIT_CONFIG_COUNT"] = str(count)
+
+
+def ensure_hf_repository(url: str) -> None:
+    """Create the dataset repository at ``url``, private, unless it exists already."""
+    parts = urlsplit(url)
+    api = f"{parts.scheme}://{parts.netloc}/api"
+    namespace, name = parts.path.strip("/").split("/")[-2:]
+    token = os.environ.get("HF_TOKEN")
+    if not token:
+        raise RemoteError(f"{url} needs HF_TOKEN")
+
+    def call(path: str, body: dict | None = None) -> int:
+        request = Request(
+            f"{api}/{path}", data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json",
+                     "User-Agent": "faire"})
+        try:
+            with urlopen(request, timeout=60) as response:
+                return response.status
+        except HTTPError as exc:
+            if exc.code in (404, 409):
+                return exc.code
+            raise RemoteError(f"Hugging Face refused {url}: {exc.code} {exc.reason}") from exc
+        except URLError as exc:
+            raise RemoteError(f"cannot reach {url}: {exc.reason}") from exc
+
+    if call(f"datasets/{namespace}/{name}") == 404:
+        # 409: created meanwhile
+        call("repos/create", {"type": "dataset", "organization": namespace, "name": name,
+                              "private": True})
+
+
+def _fetch_branches(ds: Dataset, name: str) -> None:
+    ds.config.set(f"remote.{name}.fetch", f"+refs/heads/*:refs/remotes/{name}/*",
+                  scope="local")
+
+
+def replaceable(ds: Dataset, name: str, refs: list[str]) -> list[str]:
+    """Push options replacing ``main`` where it only holds the commit Hugging Face created
+    the repository with; other histories are never overwritten."""
+    if not any(r.split(":")[-1] in ("main", "refs/heads/main") for r in refs):
+        return []
+    if not ds.repo.call_git(["ls-remote", name, "refs/heads/main"]).strip():
+        return []
+    ds.repo.call_git(["fetch", "-q", name, "refs/heads/main"])
+    head = ds.repo.call_git(["rev-parse", "FETCH_HEAD"]).strip()
+    message = ds.repo.call_git(["log", "--format=%s%x00%P", head]).strip("\n").split("\0")
+    files = ds.repo.call_git(["ls-tree", "-r", "--name-only", head]).splitlines()
+    if message != ["initial commit", ""] or not set(files) <= HF_INITIAL:
+        return []
+    return [f"--force-with-lease=refs/heads/main:{head}"]
+
+
+def push_mirrors(ds: Dataset, name: str, refs: list[str]) -> None:
+    """Push the LFS mirror of each branch among the pushed ``refs``."""
+    for ref in refs:
+        source, _, target = ref.partition(":")
+        target = target or source
+        if target.startswith("refs/tags/"):
+            continue
+        branch = f"{target.removeprefix('refs/heads/')}-lfs"
+        local, remote = MIRRORS + branch, f"refs/heads/{branch}"
+        if ds.repo.call_git(["ls-remote", name, remote]).strip():
+            ds.repo.call_git(["fetch", "-q", name, f"+{remote}:{local}"])
+        lfsmirror.update(ds, source, name, local)
+        ds.repo.call_git(["push", "-q", "--no-verify", name, f"{local}:{remote}"])
 
 
 def enforced(wanted: str) -> str:

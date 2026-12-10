@@ -154,6 +154,22 @@ def test_concurrent_pushes_and_no_longer_due(project, tmp_path):
     assert a.repo.get_hexsha() == before
 
 
+def test_rejected_push_keeps_what_was_pushed(project, tmp_path):
+    first = session(project, tmp_path, "07")
+    T.run_task(first, "convert:subject-07_session-a")  # pushes the session branch
+    a = checkout(project, tmp_path, "07", "a")
+    b = checkout(project, tmp_path, "07", "b")
+    for ds, age in ((a, "25"), (b, "26")):
+        (ds.pathobj / ".gitattributes").write_text(
+            (ds.pathobj / ".gitattributes").read_text()
+            + "*.tsv merge=faire-tsv\n/subjects.tsv faire-conflict=keep\n")
+        (ds.pathobj / "subjects.tsv").write_text(f"participant_id\tage\nsub-x\t{age}\n")
+        ds.save(path=[".gitattributes", "subjects.tsv"], message=age, result_renderer="disabled")
+    T.publish(a, "convert/subject-07_session-a")
+    T.publish(b, "convert/subject-07_session-a")
+    assert (b.pathobj / "subjects.tsv").read_text() == "participant_id\tage\nsub-x\t25\n"
+
+
 def test_checks(project, tmp_path):
     ds = session(project, tmp_path, "04")
     results = {r.name: r for r in T.run_checks(ds, "collection", "subject-04_session-a")}

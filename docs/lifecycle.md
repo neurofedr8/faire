@@ -29,6 +29,37 @@ A merge into `dev` syncs the `accepted` distributions and triggers the `base` pi
 datasets derived from this one. Pilots do not cascade; a merge into `pilot` runs the proposal
 entries (see below).
 
+## Tables and JSON files changed by several sessions
+
+Sessions run on separate branches and write the same files. faire merges them by structure with
+two git merge drivers, which a dataset's `.gitattributes` assigns:
+
+```
+*.tsv  merge=faire-tsv
+*.json merge=faire-json
+/participants.tsv faire-conflict=keep
+channels.tsv      faire-key=name,type
+```
+
+- Tables are merged row by row on their key, the first column unless `faire-key` names others,
+  and cell by cell. A column or value one side lacks is `n/a`, and gives way to a value.
+- JSON files are merged by object key; any other value, arrays included, merges as a whole.
+- When both sides change the same value differently, one deletes what the other changed, a
+  file cannot be parsed, or a key is missing or repeated, the merge conflicts.
+- With `faire-conflict=keep`, faire instead keeps the value already on the branch merged into,
+  or already pushed: the first merged session's value stays, not the first converted one.
+- Annexed files are not merged this way, so the shipped templates keep JSON files in git. A
+  JSON file already annexed in a dataset stays annexed.
+
+faire sets the drivers up in a clone before it merges there, and the container image has them
+for merges by hand, where `faire-conflict=keep` has no effect: a disagreement conflicts.
+A clone without them falls back to git's text merge.
+
+!!! note
+    The platform does not run these drivers: a pull request page may report conflicts that
+    `faire merge` resolves. Pull requests merged through the platform (proposals, releases)
+    do conflict there.
+
 ## Preview sessions
 
 A derived dataset with `preview: true` in the ma-DMP (for example quality control) also

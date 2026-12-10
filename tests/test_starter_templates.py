@@ -3,7 +3,7 @@
 import pytest
 from datalad.api import create
 
-from conftest import REFERENCE, by_id, git_template_dir, make_env, write_doc
+from conftest import EMPTY_META, REFERENCE, by_id, git_template_dir, make_env, write_doc
 from faire import project as P
 from faire import templates
 from faire.plan import Plan, Template
@@ -21,7 +21,8 @@ def starters(tmp_path_factory):
 def rendered(tmp_path, repository, data=None):
     ds = create(path=str(tmp_path / "ds"), result_renderer="disabled")
     out = tmp_path / "rendered"
-    templates.render(Template(repository, "v0.1.0", data or {}), out, {"title": "T"})
+    templates.render(Template(repository, "v0.1.0", data or {}), out,
+                     {"title": "T", "meta": EMPTY_META})
     templates.merge(ds, out)
     ds.save(message="template", result_renderer="disabled")
     return ds

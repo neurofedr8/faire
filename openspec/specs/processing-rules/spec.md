@@ -65,11 +65,15 @@ A task is a rule applied to one sample. It SHALL be due when its inputs exist at
 - **THEN** `pydeface` runs after `unwarp` finishes
 
 ### Requirement: Plan
-`faire plan` SHALL decide from the branch: on `base`, the `update` task; on `dev`, `accepted` distributions and triggers of downstream datasets' `base`; on `pilot`, `faire propose` when the dataset has proposal entries; on a session branch, the due tasks (id, rule, sample, order constraints, runner) followed by `faire status`, or, when no task is due, the applicable checks, a manual waiver job per pending stream, and on a `convert/*` branch of a dataset with proposal entries a manual use-as-pilot job; on the superdataset's `rel/*` and `main`, the release steps. On a `convert-pilot/*` branch, checks whose `faire-config` a proposal entry writes SHALL be advisory.
+`faire plan` SHALL decide from the branch: on `base`, the `update` task; on `dev`, `accepted` distributions and triggers of downstream datasets' `base`; on `pilot`, `faire propose` when the dataset has proposal entries; on a session branch, the due tasks (id, rule, sample, order constraints, runner) followed by `faire status`, or, when no task is due, the applicable checks, a manual waiver job per pending stream, a manual `faire merge` job, and on a `convert/*` branch of a dataset with proposal entries a manual use-as-pilot job; on the superdataset's `rel/*` and `main`, the release steps. On a `convert-pilot/*` branch, checks whose `faire-config` a proposal entry writes SHALL be advisory.
 
 #### Scenario: Branch decides
 - **WHEN** plan runs on `base`
 - **THEN** it plans only `update`
+
+#### Scenario: Settled session
+- **WHEN** plan runs on a session branch with no task due
+- **THEN** it plans the checks and a manual merge job
 
 #### Scenario: Pilot push
 - **WHEN** plan runs on `pilot` of a dataset with the proposal entry `forbids-init`

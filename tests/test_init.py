@@ -5,7 +5,14 @@ import yaml
 from click.testing import CliRunner
 from datalad.api import Dataset, clone
 
-from conftest import by_id, commits, make_env, write_doc
+from conftest import (
+    DERIVED_TEMPLATE,
+    by_id,
+    commits,
+    git_template,
+    make_env,
+    write_doc,
+)
 from faire import project as P
 from faire.cli import main
 from faire.plan import Plan
@@ -324,3 +331,19 @@ def test_dmp_pushes_start_superdataset_pipeline(env, monkeypatch):
     to_sup = [args for path, args in pushes if path == str(proj.path(sup))]
     assert to_sup and all("ci.skip" not in args for args in to_sup)
     assert any("HEAD:refs/heads/dev" in args for args in to_sup)
+
+
+def test_plan_metadata_applied_at_creation(env):
+    readme = {"README.md.jinja": "Contact: {{ meta.contact.name }}\n"}
+    tpl = git_template(env.root / "meta", DERIVED_TEMPLATE | readme)
+    doc = env.doc()
+    by_id(doc, "bids")["faire"]["template"]["repository"] = tpl
+    proj, _ = run(env, doc)
+    root = proj.path("rawdata")
+    assert (root / "README.md").read_text() == "Contact: x\n"
+    assert "meta" not in yaml.safe_load((root / ".copier-answers.yml").read_text())
+    doc["dmp"]["contact"]["name"] = "y"
+    proj, report = run(env, doc)
+    assert report.differences == []
+    assert (root / "README.md").read_text() == "Contact: x\n"
+    assert (root / ".faire" / "dmp.json").read_bytes() == proj.dmp_file.read_bytes()

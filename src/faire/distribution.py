@@ -66,6 +66,9 @@ def sync(plan: Plan, ds: Dataset, stage: str, refs: list[str], only: str | None 
     remotes.verify_all(ds)
     for t in found:
         spec = t.spec
+        hf = remotes.kind(spec.url) == "hf"
+        if hf:
+            remotes.authenticate(spec.url)
         state = remotes.status(ds, spec)
         if state != "ok":
             remotes.create(ds, spec, storage_only=stage != "release", platform=platform)
@@ -79,13 +82,17 @@ def sync(plan: Plan, ds: Dataset, stage: str, refs: list[str], only: str | None 
             copied = sum(1 for line in out.splitlines()  # "(to x...)": a real transfer
                          if line.startswith("copy ") and "(to " in line)
         if ds.config.get(f"remote.{spec.name}.url"):  # a git remote, not storage only
-            push_history(ds, spec.name, refs)
+            push_history(ds, spec.name, refs, remotes.replaceable(ds, spec.name, refs)
+                         if hf else [])
+            if hf:
+                remotes.push_mirrors(ds, spec.name, refs)
         lines.append(f"{ds.config.get(DATASET_ID)}: {t.title} ({spec.name}): "
                      f"{copied} files sent")
     return lines
 
 
-def push_history(ds: Dataset, remote: str, refs: list[str]) -> None:
+def push_history(ds: Dataset, remote: str, refs: list[str],
+                 options: list[str] | None = None) -> None:
     """Push ``refs`` and the git-annex branch, merging the remote's git-annex branch first
     (copying content into a git remote updates its location records)."""
     try:
@@ -98,7 +105,8 @@ def push_history(ds: Dataset, remote: str, refs: list[str]) -> None:
     server = os.environ.get("CI_SERVER_URL")
     # a release repository on the CI's own GitLab must not run the dataset's pipeline
     skip = ["-o", "ci.skip"] if server and url.startswith(server) else []
-    ds.repo.call_git(["push", "-q", "--no-verify", *skip, remote, *refs, "git-annex"])
+    ds.repo.call_git(["push", "-q", "--no-verify", *skip, *(options or []), remote, *refs,
+                      "git-annex"])
 
 
 def release_refs(tag: str) -> list[str]:
@@ -245,6 +253,8 @@ def verify(plan: Plan, ds: Dataset, refs: list[str], only: str | None = None,
         if state != "ok":
             continue
         k = remotes.kind(t.spec.url)
+        if k == "hf":
+            remotes.authenticate(t.spec.url)
         variable = None if fast or k not in remotes.EVERY_TRANSFER else next(
             (e for e in remotes.CREDENTIALS[k] if not os.environ.get(e)), None)
         if variable:

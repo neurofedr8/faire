@@ -41,9 +41,10 @@ def render(template: Template, dest: Path, context: dict[str, Any]) -> None:
         ) from exc
 
 
-def context(unit: Unit) -> dict[str, str]:
+def context(unit: Unit) -> dict[str, Any]:
     """What a template sees of the repository it renders, besides its answers."""
-    ctx = {"dataset_id": unit.dataset.id, "title": unit.dataset.title}
+    ctx = {"dataset_id": unit.dataset.id, "title": unit.dataset.title,
+           "meta": unit.dataset.meta}
     if unit.instrument:
         ctx |= {"site": unit.instrument.site, "instrument_id": unit.instrument.instrument_id,
                 "instance": unit.instrument.instance}
