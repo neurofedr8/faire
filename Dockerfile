@@ -2,6 +2,15 @@
 
 ARG ALPINE_VERSION=3.24.2
 
+# git-xet (Hugging Face's git-lfs transfer agent) has no musl binary: built from its release tag.
+# git-annex talks to git-lfs servers itself and does not use it; `git lfs` run in a job does.
+FROM alpine:${ALPINE_VERSION} AS git-xet
+ARG GIT_XET_VERSION=0.2.1
+RUN apk add --no-cache build-base cargo cmake git openssl-dev perl pkgconf \
+ && cargo install --locked --root /opt/git-xet --git https://github.com/huggingface/xet-core \
+    --tag git-xet-v${GIT_XET_VERSION} git_xet
+
+
 FROM alpine:${ALPINE_VERSION}
 
 # squashfuse: the xattr segfault fix (vasi/squashfuse#149) first shipped in 0.6.3. Alpine's stable
@@ -15,8 +24,12 @@ RUN echo "@edge https://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/ap
 # zone over it): it must exist, which installing tzdata alone does not do on Alpine.
 RUN apk add --no-cache \
     apptainer ca-certificates libseccomp squashfs-tools fuse2fs fuse-overlayfs gocryptfs \
-    python3 py3-pip git git-annex openssh-client curl bzip2 bash jq 7zip tzdata uv \
+    python3 py3-pip git git-annex git-lfs libgcc openssh-client curl bzip2 bash jq 7zip tzdata uv \
  && ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+
+COPY --from=git-xet /opt/git-xet/bin/git-xet /usr/local/bin/git-xet
+RUN git lfs install --system --skip-repo \
+ && git xet install --system
 
 # faire lives in its own virtualenv; the patched squashfuse comes first on PATH
 ENV PATH=/opt/faire/bin:/opt/squashfuse/bin:$PATH

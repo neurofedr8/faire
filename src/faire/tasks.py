@@ -213,7 +213,13 @@ def publish(ds: Dataset, branch: str, ci: bool = False) -> None:
         if name not in ds.repo.get_remotes():
             ds.repo.enable_remote(name)
             remotes.verify(ds, name)
+        url = ds.config.get(f"remote.{name}.url") or ""
+        hf = remotes.kind(url) == "hf"
+        if hf:
+            remotes.authenticate(url)
         ds.push(to=name, data="auto-if-wanted", result_renderer="disabled")
+        if hf:
+            remotes.push_mirrors(ds, name, [branch])
         collection.append(name)
     unheld = _unheld(ds, branch, collection)
     if unheld:

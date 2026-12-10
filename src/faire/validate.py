@@ -12,7 +12,15 @@ from urllib.parse import parse_qsl, urlsplit
 
 from jsonschema import Draft202012Validator
 
-from faire.plan import AWS_HOST, DERIVED_FROM, ROOT, s3_parameters, source_ids
+from faire.plan import (
+    AWS_HOST,
+    DERIVED_FROM,
+    HF_URL,
+    ROOT,
+    is_huggingface,
+    s3_parameters,
+    source_ids,
+)
 
 SECRET_QUERY_KEYS = re.compile(r"(token|password|passwd|secret|api[_-]?key|access[_-]?key)", re.I)
 
@@ -55,6 +63,7 @@ def validate(doc: Any) -> list[Violation]:
     violations += _instruments(datasets)
     violations += _urls(datasets)
     violations += _s3(datasets)
+    violations += _huggingface(datasets)
     violations += _stages(datasets)
     violations += _locations(datasets)
     violations += _session_sets(doc)
@@ -258,6 +267,33 @@ def _s3(datasets: list[dict]) -> list[Violation]:
                 found[0][1],
                 f"S3 location {host}/{bucket}/{prefix} is shared with "
                 + ", ".join(where for _, where in found[1:])))
+    return out
+
+
+def _huggingface(datasets: list[dict]) -> list[Violation]:
+    """Hugging Face locations: one dataset repository per dataset, none for streams."""
+    out = []
+    owners: dict[str, dict[str, str]] = {}  # url -> dataset -> where
+    for i, d in enumerate(datasets):
+        stream = any("faire" in t for t in d.get("technical_resource", []))
+        for j, dist in enumerate(d.get("distribution", [])):
+            url = dist["access_url"]
+            if not is_huggingface(url):
+                continue
+            where = f"{_where(i, d)}.distribution[{j}] ({dist['title']})"
+            if not HF_URL.fullmatch(url):
+                out.append(Violation(where, "Hugging Face access_url must be "
+                                     "https://huggingface.co/datasets/<org>/<name>"))
+            if stream:
+                out.append(Violation(where, "a stream cannot be distributed to Hugging Face: "
+                                     "its instances cannot share a repository"))
+            # repository names are case-insensitive
+            found = owners.setdefault(url.lower().rstrip("/").removesuffix(".git"), {})
+            found[d["dataset_id"]["identifier"]] = where
+    for url, found in owners.items():
+        if len(found) > 1:
+            first, *others = found.values()
+            out.append(Violation(first, f"{url} is shared with {', '.join(others)}"))
     return out
 
 

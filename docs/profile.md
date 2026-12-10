@@ -68,7 +68,7 @@ is realised as one dataset per instrument, named `<site>_<instrument_id>` (here 
 ## `distribution`
 
 Standard `access_url` holds the DataLad URL of the remote: `ria+ssh://…`, `ria+file://…`, `ssh://…`,
-a local path, or a `datalad-annex::` URL. It must not contain credentials. `host.url` stays the
+a local path, a `datalad-annex::` URL, or a Hugging Face dataset URL. It must not contain credentials. `host.url` stays the
 human landing page of the service.
 
 `distribution.faire`:
@@ -112,3 +112,32 @@ git-annex [S3 special remote](https://git-annex.branchable.com/special_remotes/S
   `git annex verifyremote <name>-storage` (faire does this for its own remotes).
 - Credentials come from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the environment;
   `embedcreds=yes` is refused.
+
+### Hugging Face
+
+A [Hugging Face](https://huggingface.co) dataset repository is addressed by its web URL, at any
+stage:
+
+```json
+"access_url": "https://huggingface.co/datasets/lab/studyx-bids"
+```
+
+- **One repository per dataset.** Streams cannot be distributed there.
+- **A missing repository is created, private**, when faire first sets up its remote: by
+  `faire init` for `collection` and `accepted` distributions, by the first release for `release`
+  ones. faire never changes the visibility of a repository: make it public yourself.
+- faire needs a token with write access in `HF_TOKEN` (with the right to create repositories
+  in the namespace, unless they exist); it is not stored.
+- The repository holds the dataset's history and, with git-lfs, its wanted content. Early
+  stages publish history there too (file names and commit messages included), so choose the
+  repository's visibility with that in mind.
+- **Access is through git-annex**: `datalad clone <access_url>`, then `datalad get`. The
+  dataset viewer and `hf download` see git-annex pointers, not the data.
+- Next to each pushed branch, `<branch>-lfs` holds git-lfs pointers to the files stored, so
+  that Hugging Face counts them as used. faire maintains it; do not edit it.
+- **Files over 5 GB** are refused by Hugging Face: the copy fails. Exclude them in `wanted`
+  (`smallerthan=5GB`) and distribute them elsewhere.
+- **Content cannot be deleted** through git-lfs: `git annex drop` does not remove it. Consider
+  this before sending data about people.
+- The first release replaces the `initial commit` Hugging Face creates a repository with. A
+  repository holding anything else is not overwritten.

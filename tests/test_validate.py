@@ -222,6 +222,37 @@ def test_s3_location_shared(doc):
     assert len(found) == 1 and "(bids)" in found[0] and "(fmriprep)" in found[0]
 
 
+HF = "https://huggingface.co/datasets/lab/studyx-bids"
+
+
+def test_huggingface_location_valid(doc):
+    ds(doc, "bids")["distribution"][1]["access_url"] = HF
+    assert validate(doc) == []
+
+
+@pytest.mark.parametrize("url", [
+    "https://huggingface.co/lab/studyx-bids",  # a model repository
+    "https://huggingface.co/datasets/lab/studyx-bids.git",
+    "git@hf.co:datasets/lab/studyx-bids",
+])
+def test_huggingface_location_form(doc, url):
+    ds(doc, "bids")["distribution"][1]["access_url"] = url
+    assert any("(GIN)" in m and "Hugging Face access_url must be" in m for m in messages(doc))
+
+
+def test_huggingface_stream(doc):
+    ds(doc, "dicoms")["distribution"][0]["access_url"] = HF
+    assert any("(dicoms)" in m and "stream" in m for m in messages(doc))
+
+
+def test_huggingface_location_shared(doc):
+    ds(doc, "bids")["distribution"][1]["access_url"] = HF
+    ds(doc, "fmriprep")["distribution"][1]["access_url"] = HF.upper().replace(
+        "HTTPS://HUGGINGFACE.CO/DATASETS", "https://huggingface.co/datasets")
+    found = [m for m in messages(doc) if "is shared with" in m]
+    assert len(found) == 1 and "(bids)" in found[0] and "(fmriprep)" in found[0]
+
+
 def test_several_stages(doc):
     assert ds(doc, "bids")["distribution"][0]["faire"]["stage"] == ["collection", "accepted"]
     assert validate(doc) == []
