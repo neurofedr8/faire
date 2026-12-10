@@ -19,3 +19,10 @@ faire SHALL ship two templates derived from `base`. `standard` SHALL hold a conv
 #### Scenario: Unedited starter
 - **WHEN** init renders a dataset from `standard` with its placeholders left in place
 - **THEN** init fails for that dataset, naming the container whose image is missing
+
+### Requirement: Templates declare merge drivers
+The `base`, `standard` and `derivative` templates SHALL merge `*.tsv` with `faire-tsv` and `*.json` with `faire-json`, SHALL NOT use `merge=union` for them, and SHALL keep `*.json` files in git.
+
+#### Scenario: Rendered starter
+- **WHEN** init renders a dataset from one of these templates
+- **THEN** its `.tsv` and `.json` files are assigned faire's merge drivers
