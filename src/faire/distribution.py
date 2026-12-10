@@ -8,6 +8,7 @@ references unavailable content; re-running transfers only what is missing.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from dataclasses import asdict, dataclass, field
@@ -18,6 +19,8 @@ from datalad.runner.exception import CommandError
 from faire import remotes
 from faire.plan import STAGES, Plan
 from faire.project import DATASET_ID, INSTANCE
+
+logger = logging.getLogger("faire.distribution")
 
 
 class SyncError(RuntimeError):
@@ -99,7 +102,8 @@ def push_history(ds: Dataset, remote: str, refs: list[str],
         ds.repo.call_git(["fetch", "-q", remote,
                           f"+refs/heads/git-annex:refs/remotes/{remote}/git-annex"])
         ds.repo.call_annex(["merge"])
-    except Exception:
+    except Exception as exc:
+        logger.debug("cannot fetch the git-annex branch of %s: %s", remote, exc)
         pass  # new remote without a git-annex branch yet
     url = ds.config.get(f"remote.{remote}.url") or ""
     server = os.environ.get("CI_SERVER_URL")
@@ -177,6 +181,7 @@ def _records(ds: Dataset, args: list[str]) -> list[dict]:
     try:
         out = ds.repo.call_annex([*args, "--json", "--json-error-messages"])
     except CommandError as exc:
+        logger.debug("git annex %s reports failures: %s", args[0], exc)
         out = exc.stdout or ""
         if not out.strip():
             raise
@@ -201,7 +206,8 @@ def _numcopies(ds: Dataset, refs: list[str]) -> int | None:
         try:
             hit = ds.repo.call_git(["grep", "-h", "annex.numcopies", ref, "--",
                                     ":(glob)**/.gitattributes"], read_only=True)
-        except CommandError:  # no match
+        except CommandError as exc:  # no match
+            logger.debug("no annex.numcopies at %s: %s", ref, exc)
             continue
         found = re.search(r"annex\.numcopies=(\d+)", hit)
         if found:
@@ -220,7 +226,8 @@ def _remote(ds: Dataset, t: Target) -> tuple[str, str]:
             url = remotes.plain_target(t.spec.url)
             try:
                 ds.repo.call_git(["ls-remote", "-q", url, "HEAD"], read_only=True)
-            except CommandError:
+            except CommandError as exc:
+                logger.debug("%s is not reachable at %s: %s", target, url, exc)
                 return target, "not created"
             ds.repo.add_remote(target, url)
         else:
@@ -240,7 +247,8 @@ def verify(plan: Plan, ds: Dataset, refs: list[str], only: str | None = None,
         try:
             for t in targets(plan, ds, stage, only):
                 found.setdefault(t.spec.name, t)
-        except SyncError:  # no distribution titled ``only`` at this stage
+        except SyncError as exc:  # no distribution titled ``only`` at this stage
+            logger.debug("no target at stage %s: %s", stage, exc)
             continue
     if only is not None and not found:
         raise SyncError(f"{ds.config.get(DATASET_ID)} has no distribution titled {only!r}")
@@ -289,7 +297,9 @@ def verify(plan: Plan, ds: Dataset, refs: list[str], only: str | None = None,
             try:
                 ds.repo.call_git(["push", "-q", "--no-verify", *skip, "origin", "git-annex"])
                 break
-            except CommandError:
+            except CommandError as exc:
+                logger.debug("push of the git-annex branch refused, attempt %d: %s",
+                             attempt + 1, exc)
                 if attempt == 2:
                     raise
     return result

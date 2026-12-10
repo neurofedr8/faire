@@ -85,7 +85,8 @@ def resolve_commit(repo, revision: str) -> str:
     for candidate in (revision, f"origin/{revision}"):
         try:
             return repo.call_git(["rev-parse", "--verify", "-q", f"{candidate}^{{commit}}"]).strip()
-        except Exception:
+        except Exception as exc:
+            log.debug("%s is not a revision: %s", candidate, exc)
             continue
     raise ContainerError(f"revision {revision!r} not found")
 
@@ -129,7 +130,8 @@ def get_image(ds: Dataset, name: str) -> str:
     try:
         ds.get(image, result_renderer="disabled")
         return image
-    except Exception:
+    except Exception as exc:
+        log.debug("cannot get %s from the dataset, looking in its collections: %s", image, exc)
         pass
     for col in collections(ds):
         if image.startswith(col.path.rstrip("/") + "/"):
@@ -192,7 +194,8 @@ def _from_cache(ds: Dataset, col: Collection, url: str, store: Path,
     dest = Path(ds.path) / col.path
     try:
         commit = ds.repo.call_git(["ls-tree", "HEAD", "--", col.path]).split()[2]
-    except Exception:  # also IndexError: no such path at HEAD
+    except Exception as exc:  # also IndexError: no such path at HEAD
+        log.debug("no commit recorded for %s: %s", col.path, exc)
         return "not registered in the dataset"
     sub = next(iter(ds.subdatasets(path=col.path, state="any", result_renderer="disabled")),
                {})
@@ -207,6 +210,7 @@ def _from_cache(ds: Dataset, col: Collection, url: str, store: Path,
         clone(source=f"{url}#{dataset_id}", path=str(dest), git_clone_opts=["--no-hardlinks"],
               result_renderer="disabled")
     except Exception as exc:
+        log.debug("cannot clone %s from the cache %s: %s", col.name, url, exc)
         shutil.rmtree(dest, ignore_errors=True)
         dest.mkdir(parents=True, exist_ok=True)
         return f"cannot clone: {exc}"
@@ -214,7 +218,8 @@ def _from_cache(ds: Dataset, col: Collection, url: str, store: Path,
     repo = Dataset(dest).repo
     try:
         repo.call_git(["checkout", "-q", "--detach", commit])
-    except Exception:
+    except Exception as exc:
+        log.debug("cannot check out %s in %s: %s", commit, dest, exc)
         missing = f"commit {commit} not in the store"
     if missing is None:
         objects = dest / ".git" / "annex" / "objects"

@@ -7,6 +7,7 @@ HEAD with its inputs at its last record tells whether it is due again.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -15,6 +16,8 @@ from datalad.api import Dataset
 from datalad.runner.exception import CommandError
 
 from faire.rules import Rule, expand, later
+
+logger = logging.getLogger("faire.state")
 
 TRAILER_RULE = "faire-rule"
 TRAILER_SAMPLE = "faire-sample"
@@ -103,7 +106,8 @@ def ref(ds: Dataset, name: str) -> str | None:
     for candidate in (f"refs/remotes/origin/{name}", f"refs/heads/{name}"):
         try:
             return git(ds, "rev-parse", "--verify", "-q", candidate).strip()
-        except CommandError:
+        except CommandError as exc:
+            logger.debug("%s does not exist: %s", candidate, exc)
             continue
     return None
 
@@ -221,11 +225,13 @@ def _subtree(sub: Dataset, commit: str) -> dict[str, tuple[str, str]] | None:
         return None
     try:
         return tree(sub, commit)
-    except CommandError:
+    except CommandError as exc:
+        logger.debug("cannot read the tree of %s, fetching origin: %s", commit, exc)
         try:
             sub.repo.call_git(["fetch", "-q", "origin"])
             return tree(sub, commit)
-        except CommandError:
+        except CommandError as exc:
+            logger.debug("cannot read the tree of %s: %s", commit, exc)
             return None
 
 

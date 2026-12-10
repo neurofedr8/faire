@@ -10,6 +10,7 @@ nav:
   - Rules and checks: rules.md
   - Stages, branches and release: lifecycle.md
   - GitLab: gitlab.md
+  - Troubleshooting: troubleshooting.md
 
 theme:
   name: material

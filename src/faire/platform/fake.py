@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from datalad.runner.exception import CommandError
 from datalad.support.gitrepo import GitRepo
 
 from faire.platform import Platform, PlatformError, PullRequest, Repository
+
+logger = logging.getLogger("faire.platform.fake")
 
 
 @dataclass
@@ -112,7 +115,8 @@ class FakePlatform(Platform):
     def _head(repo: Repository, branch: str) -> str | None:
         try:
             return GitRepo(repo.url).call_git(["rev-parse", f"refs/heads/{branch}"]).strip()
-        except CommandError:
+        except CommandError as exc:
+            logger.debug("no branch %s: %s", branch, exc)
             return None
 
     @staticmethod
@@ -122,7 +126,8 @@ class FakePlatform(Platform):
             git.call_git(["merge-base", "--is-ancestor", f"refs/heads/{source}",
                           f"refs/heads/{target}"])
             return True
-        except CommandError:
+        except CommandError as exc:
+            logger.debug("%s is not merged into %s: %s", source, target, exc)
             return False
 
     def close_pull_request(self, repo: Repository, number: int) -> None:

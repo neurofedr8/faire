@@ -19,6 +19,7 @@ How a remote is created follows from the URL:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from collections.abc import Iterable
@@ -37,6 +38,8 @@ from faire.plan import (
     is_huggingface,
     s3_parameters,
 )
+
+logger = logging.getLogger("faire.remotes")
 
 # the git-annex group of the remotes serving files from archives (datalad-next's archivist)
 ARCHIVE_GROUP = "faire-archive"
@@ -289,6 +292,7 @@ def ensure_hf_repository(url: str) -> None:
             with urlopen(request, timeout=60) as response:
                 return response.status
         except HTTPError as exc:
+            logger.debug("Hugging Face answered %s for %s: %s", exc.code, url, exc)
             if exc.code in (404, 409):
                 return exc.code
             raise RemoteError(f"Hugging Face refused {url}: {exc.code} {exc.reason}") from exc
@@ -371,6 +375,7 @@ def verify(ds: Dataset, name: str) -> None:
     try:
         out = ds.repo.call_annex(["verifyremote", name])
     except Exception as exc:  # unknown command (older git-annex): nothing to verify
+        logger.debug("verifyremote %s failed: %s", name, exc)
         out = str(exc)
     found = re.search(r"--safe (\S+)", out)
     if found:

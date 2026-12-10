@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import tempfile
 from datetime import UTC, datetime
@@ -16,6 +17,8 @@ from datalad.runner.gitrunner import GitWitlessRunner
 
 from faire.layout import Unit
 from faire.plan import Template
+
+logger = logging.getLogger("faire.templates")
 
 ANSWERS_FILE = ".copier-answers.yml"
 FAKE_DATES = "datalad.fake-dates"
@@ -102,7 +105,8 @@ def fake_dates(rendered: Path) -> bool:
         out = GitWitlessRunner().run(
             ["git", "config", "-f", str(config), "--bool", "--get", FAKE_DATES],
             protocol=StdOutCapture)
-    except CommandError:  # unset
+    except CommandError as exc:  # unset
+        logger.debug("fake dates not set in %s: %s", config, exc)
         return False
     return out["stdout"].strip() == "true"
 

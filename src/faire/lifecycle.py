@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -44,6 +45,8 @@ from faire.state import (
     tree,
 )
 from faire.tasks import _status, active_branch, command, publish
+
+logger = logging.getLogger("faire.lifecycle")
 
 PRESENT, PENDING, PARTIAL, MISSING = "present", "pending", "partial", "missing"
 WAIVED = (PARTIAL, MISSING)
@@ -146,7 +149,8 @@ def read_rows(ds: Dataset, path: str, commit: str | None = None) -> list[dict[st
     if commit:
         try:
             text = git(ds, "show", f"{commit}:{path}")
-        except Exception:
+        except Exception as exc:
+            logger.debug("cannot read %s at %s: %s", path, commit, exc)
             return []
     else:
         file = Path(ds.path) / path
@@ -339,7 +343,8 @@ def _fetch_sources(ds: Dataset, ref: str) -> None:
         for commit in (mine, oid):
             try:
                 repo.call_git(["cat-file", "-e", f"{commit}^{{commit}}"])
-            except CommandError:
+            except CommandError as exc:
+                logger.debug("%s not found, fetching origin: %s", commit, exc)
                 repo.call_git(["fetch", "-q", "origin"])
 
 
@@ -371,7 +376,8 @@ def upstream_samples(ds: Dataset, path: str, commit: str) -> dict[str, bool]:
     source = Dataset(sub)
     try:
         git(source, "cat-file", "-e", oid)
-    except Exception:
+    except Exception as exc:
+        logger.debug("%s not found in %s, fetching: %s", oid, sub, exc)
         _fetch(source)
     out: dict[str, bool] = {}
     for _, trailers in log(source, oid):
@@ -424,7 +430,8 @@ def _update_base(ds: Dataset) -> list[str]:
         try:
             _push(ds, BASE, ci=False)
             return [f"updated {p} on {BASE}" for p in moved]
-        except CommandError:
+        except CommandError as exc:
+            logger.debug("push of %s refused, attempt %d: %s", BASE, attempt + 1, exc)
             if attempt == UPDATE_RETRIES - 1:
                 raise
     return []
@@ -439,7 +446,8 @@ def _merge_base_into(ds: Dataset, branch: str, ci: bool, resolve=None) -> bool:
     try:
         git(ds, "merge-base", "--is-ancestor", BASE, head)
         return False
-    except CommandError:
+    except CommandError as exc:
+        logger.debug("%s does not contain %s: %s", head, BASE, exc)
         pass
     ds.repo.call_git(["checkout", "-q", "-B", branch, head])
     _fetch_sources(ds, BASE)
@@ -448,6 +456,7 @@ def _merge_base_into(ds: Dataset, branch: str, ci: bool, resolve=None) -> bool:
             ds.repo.call_git(["merge", "-q", "--no-edit", "-m",
                               f"faire: merge {BASE} into {branch}", BASE])
     except CommandError as exc:
+        logger.debug("merging %s into %s stopped: %s", BASE, branch, exc)
         conflicted = git(ds, "diff", "--name-only", "--diff-filter=U").split()
         fixes = {p: resolve(p) for p in conflicted} if resolve else {}
         if not conflicted or not all(fixes.values()):
@@ -506,7 +515,8 @@ def accepted(ds: Dataset, path: str, commit: str, branch: str) -> bool:
         git(_source(ds, path), "merge-base", "--is-ancestor", commit,
             f"refs/remotes/origin/{base_of(branch)}")
         return True
-    except CommandError:
+    except CommandError as exc:
+        logger.debug("%s is not merged into the base of %s: %s", commit, branch, exc)
         return False
 
 
@@ -673,7 +683,8 @@ def merge_session(ds: Dataset, platform, repository, checked: str | None = None,
         try:
             _push(ds, target, ci=True)  # the target's pipeline syncs and triggers downstream
             break
-        except CommandError:
+        except CommandError as exc:
+            logger.debug("push of %s refused, attempt %d: %s", target, attempt + 1, exc)
             if attempt == UPDATE_RETRIES - 1:
                 raise
             _fetch(ds)  # another session was merged first

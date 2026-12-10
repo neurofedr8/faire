@@ -1,22 +1,34 @@
 """Command-line entry point."""
 
 import json
+import logging
 import sys
 from pathlib import Path
 
 import click
 
 from faire import __version__
+from faire.logs import log_level
 from faire.plan import load_document
 from faire.validate import validate
+
+logger = logging.getLogger("faire.cli")
 
 
 @click.group()
 @click.version_option(__version__)
+@click.option("-v", "--verbose", count=True,
+              help="Log what faire does (-v), and every git command (-vv).")
 @click.pass_context
-def main(ctx) -> None:
+def main(ctx, verbose: int) -> None:
     """Act on a machine-actionable DMP: create, index, process, distribute, release."""
     import os
+
+    level = log_level(verbose)
+    try:
+        ctx.with_resource(level)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
 
     # In GitLab CI the job token cannot push: git authenticates with FAIRE_GITLAB_TOKEN
     # through an in-process credential helper (never written to disk or to remote URLs).
@@ -252,7 +264,8 @@ def _dataset(path: str):
     try:
         ds.repo.call_git(["fetch", "-q", "origin",
                           "+refs/heads/git-annex:refs/remotes/origin/git-annex"])
-    except CommandError:
+    except CommandError as exc:
+        logger.debug("%s is not an annex dataset: %s", path, exc)
         return ds  # not an annex dataset
     AnnexRepo(ds.path, create=False, init=True)
     return Dataset(path)
@@ -333,7 +346,8 @@ def run_cmd(dataset_path, task_id, run_all, no_push) -> None:
 
             try:
                 platform, repo = _platform_from_env()
-            except click.ClickException:
+            except click.ClickException as exc:
+                logger.debug("continuing without a platform: %s", exc)
                 platform = repo = None
             for line in L.update(ds, platform, repo) or ["nothing to update"]:
                 click.echo(line)
@@ -428,7 +442,8 @@ def report_cmd(dataset_path, task_id, check) -> None:
     ds = _dataset(dataset_path)
     try:
         platform, repo = _platform_from_env()
-    except click.ClickException:
+    except click.ClickException as exc:
+        logger.debug("continuing without a platform: %s", exc)
         platform = repo = None
     kind, ident = ("task", task_id) if task_id else ("check", check)
     try:
@@ -550,7 +565,8 @@ def propose_cmd(dataset_path) -> None:
     ds = _dataset(dataset_path)
     try:
         platform, repo = _platform_from_env()
-    except click.ClickException:
+    except click.ClickException as exc:
+        logger.debug("continuing without a platform: %s", exc)
         platform = repo = None
     try:
         lines = L.propose(ds, platform, repo)
@@ -674,7 +690,8 @@ def release_cmd(dataset_path, do_tag) -> None:
         else:
             try:
                 platform, repo = _platform_from_env()
-            except click.ClickException:
+            except click.ClickException as exc:
+                logger.debug("continuing without a platform: %s", exc)
                 platform = repo = None
             lines = R.release(ds, plan, platform, repo)
     except R.ReleaseError as exc:
