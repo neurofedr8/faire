@@ -15,6 +15,7 @@ git runs a custom merge driver only when both sides changed a file, and only whe
 - **Own merge code, no dependency.** `daff` 1.4.2 was tried: its three-way merger ignores primary keys, duplicating rows added on both sides, and scrambles tables created on both sides with different columns.
 - **Key = first column**, overridden by `faire-key`. Not in the JSON sidecar: its keys describe columns, and it may be mid-merge itself.
 - **Blanket `*.tsv` and `*.json` rules** in templates, so new files are covered. A table whose key repeats conflicts instead of being guessed at.
+- **JSON in git.** git runs no driver on annexed files, and the templates' `largefiles` rule annexes JSON, so they add `*.json annex.largefiles=nothing`, as faire-bids does.
 - **Driver command** `faire merge-driver tsv|json %O %A %B %P`. It reads `faire-key` and `faire-conflict` with `git check-attr` through the DataLad API. faire writes the setting to the clone's config before each of its merges (running its own interpreter); the image also sets it in `/etc/gitconfig` for hand merges.
 - **Established side from the caller.** The driver cannot tell which side was merged first, so faire passes it in the `FAIRE_MERGE_KEEP` environment variable: `ours` for `merge_session` and `_merge_base_into`, `theirs` for `publish`, unset for proposals and hand merges. Unset means `faire-conflict=keep` files conflict on disagreement.
 - **On conflict** the driver leaves git's usual line-level conflict markers and names the key and column on stderr.
@@ -22,6 +23,8 @@ git runs a custom merge driver only when both sides changed a file, and only whe
 
 ## Risks / Trade-offs
 
+- [JSON content enters git history, where it is hard to remove] -> a template annexes sensitive JSON by a later, narrower rule; such files are not merged.
+- [JSON files already annexed stay annexed] -> they conflict until added to git.
 - [The platform's pull request page may report conflicts that `faire merge` resolves] -> documented.
 - ["First" is the first merged, not the first converted] -> accepted.
 - [A first column that is unique but not a real key is merged by it] -> declare `faire-key`.

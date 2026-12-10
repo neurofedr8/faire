@@ -268,9 +268,7 @@ def test_merge_session_moves_source_pointers(project, tmp_path):
     assert tree(fresh, "origin/dev")[path][1] == source.repo.get_hexsha()
 
 
-MERGE_ATTRIBUTES = ("*.tsv merge=faire-tsv\n*.json merge=faire-json\n"
-                    "*.json annex.largefiles=nothing\n"  # a driver cannot merge annexed files
-                    "/subjects.tsv faire-conflict=keep\n")
+MERGE_ATTRIBUTES = "/subjects.tsv faire-conflict=keep\n"
 
 
 def test_two_sessions_write_the_same_table(project, tmp_path):

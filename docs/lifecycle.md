@@ -48,7 +48,8 @@ channels.tsv      faire-key=name,type
   file cannot be parsed, or a key is missing or repeated, the merge conflicts.
 - With `faire-conflict=keep`, faire instead keeps the value already on the branch merged into,
   or already pushed: the first merged session's value stays, not the first converted one.
-- Annexed files are not merged this way.
+- Annexed files are not merged this way, so the shipped templates keep JSON files in git. A
+  JSON file already annexed in a dataset stays annexed.
 
 faire sets the drivers up in a clone before it merges there, and the container image has them
 for merges by hand, where `faire-conflict=keep` has no effect: a disagreement conflicts.

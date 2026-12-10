@@ -167,5 +167,6 @@ def test_template_attributes(tmp_path, template):
     assert attr("merge", "sub-01/sub-01_sessions.tsv") == "faire-tsv"
     assert attr("merge", "participants.tsv") == "faire-tsv"
     assert attr("merge", "sessions.json") == "faire-json"
+    assert attr("annex.largefiles", "sessions.json") == "nothing"
     keep = "keep" if template.startswith("faire-bids") else "unspecified"
     assert attr("faire-conflict", "participants.tsv") == keep
