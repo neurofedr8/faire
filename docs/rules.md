@@ -75,6 +75,37 @@ an advisory one only warns. Checks see the environment variables `FAIRE_STAGE`,
 `FAIRE_SAMPLE` and `FAIRE_WAIVED` (output patterns of streams a reviewer declared missing or
 partial, one per line).
 
+## Restricted content
+
+A rule's command may tag outputs with git-annex metadata, and the distributions' `wanted`
+expressions then decide which storage receives them. Two `collection` distributions at different
+locations, with exactly opposite expressions, keep restricted content apart:
+
+| Distribution | `wanted` |
+|---|---|
+| restricted storage | `metadata=distribution-restrictions=*` |
+| other storage | `not metadata=distribution-restrictions=*` |
+
+faire sets and removes nothing: the command does, and faire pushes what each storage wants once
+the command has run. A tag belongs to a file's content, so add the file to the annex first:
+
+```sh
+git annex add sub-01/anat/T1w.nii.gz
+git annex metadata -s distribution-restrictions=sensitive sub-01/anat/T1w.nii.gz
+```
+
+git-annex copies the tags to the new content of a file that is modified and added again, so a
+rewritten file stays restricted. To lift the restriction, add the new content first:
+
+```sh
+git annex add sub-01/anat/T1w.nii.gz
+git annex metadata --remove distribution-restrictions sub-01/anat/T1w.nii.gz
+```
+
+Removing the tag before adding would lift it from the earlier content instead. A command must
+fail when it cannot tag: an untagged file goes to the other storage. Only annexed files can be
+restricted; a file kept in git reaches the platform.
+
 ## Reports
 
 Rules and checks may publish files of their job as CI artifacts, and link some of them from the
