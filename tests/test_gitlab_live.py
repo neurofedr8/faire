@@ -9,6 +9,10 @@ subgroup, deleted afterwards unless FAIRE_TEST_KEEP is set.
 Runners only need a stock alpine image: FAIRE_SETUP installs git-annex, DataLad and this
 working tree of faire (pushed to the subgroup). Everything stays in git (GitLab hosts no
 annexed content); release distributions are projects of the subgroup.
+
+Runner roles: with FAIRE_TEST_GIT_RUNNER and FAIRE_TEST_DATA_RUNNER (tags of online runners
+able to run the jobs) the subgroup's variables FAIRE_GIT_RUNNER and FAIRE_DATA_RUNNER are set,
+and every job of the run must carry the tag of its role and have run on a runner holding it.
 """
 
 import os
@@ -33,6 +37,10 @@ URL = os.environ.get("FAIRE_TEST_GITLAB_URL")
 TOKEN = os.environ.get("FAIRE_TEST_GITLAB_TOKEN")
 PARENT = os.environ.get("FAIRE_TEST_GITLAB_GROUP", "faire_dev")
 REVIEWER_TOKEN = os.environ.get("FAIRE_TEST_GITLAB_REVIEWER_TOKEN")
+GIT_RUNNER = os.environ.get("FAIRE_TEST_GIT_RUNNER")
+DATA_RUNNER = os.environ.get("FAIRE_TEST_DATA_RUNNER")
+GIT_JOBS = {"update", "status", "merge", "use-as-pilot", "nothing"}  # and mark-missing-*
+DATA_JOBS = {"sync-accepted", "release", "tag", "verify"}
 ROOT = Path(__file__).parents[1]
 
 pytestmark = [
@@ -213,6 +221,35 @@ class Live:
                     return
         raise AssertionError(f"no merge job in the last pipeline of {mr.source_branch}")
 
+    def placement(self) -> dict[str, set[str]]:
+        """Problems of the runner roles over every job of the subgroup, and the jobs seen per
+        role (``git``, ``data``)."""
+        group = self.gl.groups.get(self.tools.group)
+        problems, seen, held = [], {"git": set(), "data": set()}, {}
+        for item in group.projects.list(include_subgroups=True, get_all=True):
+            project = self.gl.projects.get(item.id)
+            for job in project.jobs.list(get_all=True):
+                if job.status in ("created", "skipped", "canceled"):
+                    continue
+                role = ("git" if job.name in GIT_JOBS or job.name.startswith("mark-missing-")
+                        else "data" if job.name in DATA_JOBS else None)
+                want = {"git": GIT_RUNNER, "data": DATA_RUNNER}.get(role)
+                where = f"{project.path_with_namespace}: {job.name} #{job.id}"
+                if role:
+                    seen[role].add(job.name)
+                if want and want not in job.tag_list:
+                    problems.append(f"{where} has tags {job.tag_list}, not {want}")
+                elif not want and {GIT_RUNNER, DATA_RUNNER} & set(job.tag_list):
+                    problems.append(f"{where} has the role tags {job.tag_list}")
+                runner = getattr(job, "runner", None)
+                if job.tag_list and runner:
+                    if runner["id"] not in held:
+                        held[runner["id"]] = set(self.gl.runners.get(runner["id"]).tag_list)
+                    if not set(job.tag_list) <= held[runner["id"]]:
+                        problems.append(f"{where} ran on runner {runner['id']} "
+                                        f"({sorted(held[runner['id']])})")
+        return {"problems": set(problems), **seen}
+
     def tags(self, path: str) -> set[str]:
         return {t.name for t in self.project(path).tags.list(get_all=True)}
 
@@ -226,9 +263,12 @@ def live(tmp_path):
         parent._ensure_group(f"{sandbox}/study")  # init expects its root group
         tools = GitLabPlatform(URL, TOKEN, sandbox)  # tool source and container collection
         src = push_tree(tools, f"{sandbox}/faire-src", ROOT, tmp_path / "src")
-        for key, value, masked in [("FAIRE_GITLAB_TOKEN", TOKEN, True),
-                                   ("FAIRE_IMAGE", "alpine:3", False),
-                                   ("FAIRE_SETUP", setup_script(src), False)]:
+        variables = [("FAIRE_GITLAB_TOKEN", TOKEN, True), ("FAIRE_IMAGE", "alpine:3", False),
+                     ("FAIRE_SETUP", setup_script(src), False)]
+        if GIT_RUNNER and DATA_RUNNER:
+            variables += [("FAIRE_GIT_RUNNER", GIT_RUNNER, False),
+                          ("FAIRE_DATA_RUNNER", DATA_RUNNER, False)]
+        for key, value, masked in variables:
             group.variables.create({"key": key, "value": value, "masked": masked, "raw": True})
         token = REVIEWER_TOKEN or group.access_tokens.create({
             "name": "reviewer", "scopes": ["api"], "access_level": 40,
@@ -294,3 +334,9 @@ def test_session_reaches_a_release_tag(live, tmp_path_factory, templates_root):
     for path in ("release/rawdata", "release/superdataset"):
         tags = {t.name for t in live.gl.projects.get(f"{live.tools.group}/{path}").tags.list()}
         assert "1.0" in tags, path
+    if GIT_RUNNER and DATA_RUNNER:
+        found = live.placement()
+        assert not found["problems"], sorted(found["problems"])
+        # jobs of every role ran: git (update, status, merge) and data (release, tag)
+        assert {"update", "status", "merge"} <= found["git"], found["git"]
+        assert {"release", "tag"} <= found["data"], found["data"]
