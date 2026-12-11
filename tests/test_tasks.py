@@ -315,7 +315,6 @@ def test_runner_tags_of_rendered_jobs(monkeypatch):
     # a rule without a runner stays untagged
     wave = T.Pipeline(tasks=[T.Task("physio:s", "physio", "s")], git_runner="git")
     assert tags(wave) == {"status": ["git"]}
-    assert json.loads(T.render_github(wave))["git_runner"] == "git"
 
 
 def test_runner_variables_reach_plan(project, tmp_path, monkeypatch):

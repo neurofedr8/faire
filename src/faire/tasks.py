@@ -646,8 +646,7 @@ def render_gitlab(p: Pipeline) -> str:
 def render_github(p: Pipeline) -> str:
     """Inputs for a GitHub Actions workflow: plain jobs, one task matrix per dependency level,
     a check matrix, pending streams, the checks gating use as pilot (None: not offered) and
-    downstream repositories. ``git_runner``, when set, is for the jobs not listed with a runner:
-    status, merge and mark-missing."""
+    downstream repositories."""
     return json.dumps({
         "jobs": [{"name": n, "run": c,
                   **({"runner": p.job_runners[n]} if n in p.job_runners else {}),
@@ -664,7 +663,6 @@ def render_github(p: Pipeline) -> str:
         "use_as_pilot": None if p.pilot_gate_excludes is None else [
             c.name for c in p.checks if c.blocking and c.name not in p.pilot_gate_excludes],
         "downstream": list(p.downstream),
-        **({"git_runner": p.git_runner} if p.git_runner else {}),
     }, indent=1)
 
 
