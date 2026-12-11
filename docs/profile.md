@@ -26,6 +26,12 @@ and checks it as `faire validate` does. An invalid plan is kept, to be corrected
 `--data-file answers.yml` answer questions in advance, and `--defaults` asks nothing.
 Afterwards the plan is yours to edit: bootstrap does not update it.
 
+The answers are saved beside the plan, in `dmp.answers.yml` for `dmp.json`, also when you
+interrupt with Ctrl-C or the rendering fails. Run the same command again to resume: each
+saved answer pre-fills its question, and you keep or change it. With `--defaults` they are
+used as they are. To regenerate a plan with other answers, remove or rename it and run
+again. The file holds what you typed, including the contact's name and address.
+
 **Offering a `dmp` kind** in a template repository: give its `kind` question the choice `dmp`,
 rendering a `dmp.json` (e.g. `_subdirectory: "{{ kind }}"` and `dmp/dmp.json.jinja`) and no
 answers file. The template sees `created`, the current time. It pins the datasets to itself:

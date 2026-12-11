@@ -92,10 +92,17 @@ def bootstrap_cmd(repository, dmp_file, vcs_ref, data, data_file, defaults) -> N
         if not sep:
             raise click.UsageError(f"--data {item!r} is not NAME=VALUE")
         answers[name] = value
+    saved = dmp_file.with_name(f"{dmp_file.stem}.answers.yml")
     try:
-        text = render_dmp(repository, vcs_ref, answers, defaults)
+        text = render_dmp(repository, vcs_ref, answers, defaults, answers_file=saved)
     except TemplateError as exc:
-        raise click.ClickException(str(exc)) from exc
+        note = f"\nanswers are in {saved}" if saved.exists() else ""
+        raise click.ClickException(f"{exc}{note}") from exc
+    except KeyboardInterrupt:
+        if saved.exists():
+            click.echo(f"\nanswers saved to {saved}; run the same command again to resume",
+                       err=True)
+        raise click.Abort from None
     with open(dmp_file, "x", encoding="utf-8") as f:  # kept even if invalid, to be edited
         f.write(text)
     click.echo(f"wrote {dmp_file}")
