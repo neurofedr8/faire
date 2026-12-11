@@ -312,6 +312,9 @@ def test_runner_tags_of_rendered_jobs(monkeypatch):
                          pilot_gate_excludes=(), git_runner="git")
     assert tags(settled) == {"check-own": ["gpu"], "mark-missing-physio": ["git"],
                              "merge": ["git"], "use-as-pilot": ["git"]}
+    done = [Check("completeness", True, ("collection",), ""), *checks]
+    assert tags(T.Pipeline(checks=done, git_runner="git"))["check-completeness"] == ["git"]
+    assert "check-completeness" not in tags(T.Pipeline(checks=done))
     # a rule without a runner stays untagged
     wave = T.Pipeline(tasks=[T.Task("physio:s", "physio", "s")], git_runner="git")
     assert tags(wave) == {"status": ["git"]}

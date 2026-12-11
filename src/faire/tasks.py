@@ -460,7 +460,7 @@ class Pipeline:
 
     jobs: list[tuple[str, str]] = field(default_factory=list)  # (name, command), run first
     job_runners: dict[str, str] = field(default_factory=dict)  # job name -> runner tag
-    git_runner: str | None = None  # tag of the status, merge, mark-missing and empty jobs
+    git_runner: str | None = None  # tag of status, merge, completeness and other jobs
     tasks: list[Task] = field(default_factory=list)  # then tasks, followed by status
     checks: list[Check] = field(default_factory=list)  # only on a settled session branch
     stage: str = "collection"
@@ -568,6 +568,8 @@ def downstream_paths(project_path: str, own: str, targets: list[str]) -> tuple[s
 def render_gitlab(p: Pipeline) -> str:
     """A GitLab child pipeline. Task pushes skip CI; ``status`` ends the wave and starts the
     next one when the branch moved. Checks and manual waiver jobs run on a settled branch."""
+    from faire.lifecycle import COMPLETENESS
+
     jobs: dict[str, dict] = {
         "stages": ["jobs", "tasks", "status", "checks", "merge", "downstream"],
         # CI checks out a detached commit; faire reads the session from the branch
@@ -599,6 +601,8 @@ def render_gitlab(p: Pipeline) -> str:
                "allow_failure": not c.blocking}
         if c.runner:
             job["tags"] = [c.runner]
+        elif c.name == COMPLETENESS and p.git_runner:  # faire's own check: reads git only
+            job["tags"] = [p.git_runner]
         jobs[_job("check-", c.name)] = job
     for stream in p.pending:
         jobs[_job("mark-missing-", stream)] = {

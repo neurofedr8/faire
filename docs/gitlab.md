@@ -96,7 +96,7 @@ Two variables keep the jobs that need no data off the runners holding it. A temp
 
 | Variable | Tags the jobs |
 |---|---|
-| `FAIRE_GIT_RUNNER` | `update`, `status`, `merge`, `use-as-pilot`, `mark-missing-*` and the empty pipeline's `nothing` |
+| `FAIRE_GIT_RUNNER` | `update`, `status`, `check-completeness`, `merge`, `use-as-pilot`, `mark-missing-*` and the empty pipeline's `nothing` |
 | `FAIRE_DATA_RUNNER` | `sync-accepted`, `release`, `tag` and `verify` |
 
 Jobs of rules, checks and proposals take only their entry's `faire-runner`, and have no tag
