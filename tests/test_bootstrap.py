@@ -3,8 +3,8 @@
 import json
 
 import pytest
+import yaml
 from click.testing import CliRunner
-from copier.errors import CopierAnswersInterrupt
 from datalad.support.gitrepo import GitRepo
 
 from conftest import git_template
@@ -58,7 +58,7 @@ def test_scripted_run(tmp_path, repository):
     answers.write_text("study: From the file\n")
     result = bootstrap(repository, out, "--data-file", answers, "--defaults")
     assert result.exit_code == 0, result.output
-    assert list(out.parent.iterdir()) == [out]
+    assert sorted(f.name for f in out.parent.iterdir()) == ["dmp.answers.yml", "dmp.json"]
     dmp = json.loads(out.read_text())["dmp"]
     assert dmp["title"] == "From the file"
     assert dmp["dataset"][0]["faire"]["template"] == {"repository": repository,
@@ -116,14 +116,92 @@ def test_no_dmp_template(tmp_path, files):
     assert not out.exists()
 
 
-def test_interrupted(tmp_path, repository, monkeypatch):
-    def interrupt(*args, **kwargs):
-        raise CopierAnswersInterrupt(None, None, None)
+def prompts(monkeypatch, typed):
+    """Answer each question from ``typed``, else keep its default; an exception is raised.
 
-    monkeypatch.setattr("copier._main.unsafe_prompt", interrupt)
+    Returns the defaults shown, by question.
+    """
+    shown = {}
+
+    def prompt(questions, answers=None):
+        name = questions[0]["name"]
+        shown[name] = questions[0].get("default")
+        value = typed.get(name, answers[name])
+        if value is KeyboardInterrupt:
+            raise KeyboardInterrupt
+        return {name: value}
+
+    monkeypatch.setattr("copier._main.unsafe_prompt", prompt)
+    return shown
+
+
+def saved_answers(path):
+    return yaml.safe_load(path.with_name("dmp.answers.yml").read_text())
+
+
+def test_interrupted_and_resumed(tmp_path, repository, monkeypatch):
     out = tmp_path / "dmp.json"
+    prompts(monkeypatch, {"study": "Typed", "broken": KeyboardInterrupt})
     result = bootstrap(repository, out)
     assert result.exit_code != 0 and not out.exists()
+    assert "run the same command again" in result.output
+    assert saved_answers(out) == {"study": "Typed"}
+
+    shown = prompts(monkeypatch, {})
+    result = bootstrap(repository, out)
+    assert result.exit_code == 0, result.output
+    assert shown["study"] == "Typed"
+    assert json.loads(out.read_text())["dmp"]["title"] == "Typed"
+
+
+def test_regenerate_and_change(tmp_path, repository, monkeypatch):
+    out = tmp_path / "dmp.json"
+    assert bootstrap(repository, out, "--data", "study=First", "--defaults").exit_code == 0
+    for extra, title in (((), "First"), (("--data", "study=Given"), "Given")):
+        out.unlink()
+        assert bootstrap(repository, out, *extra, "--defaults").exit_code == 0
+        assert json.loads(out.read_text())["dmp"]["title"] == title
+    out.unlink()
+    prompts(monkeypatch, {"study": "Edited"})
+    assert bootstrap(repository, out).exit_code == 0
+    assert saved_answers(out)["study"] == "Edited"
+
+
+def test_saved_answers_survive_early_interrupt(tmp_path, repository, monkeypatch):
+    out = tmp_path / "dmp.json"
+    out.with_name("dmp.answers.yml").write_text("study: Kept\nbroken: true\n")
+    prompts(monkeypatch, {"study": KeyboardInterrupt})
+    assert bootstrap(repository, out).exit_code != 0
+    assert saved_answers(out) == {"study": "Kept", "broken": True}
+
+
+def test_answers_saved_when_rendering_fails(tmp_path):
+    repository = git_template(tmp_path / "tpl", {
+        "copier.yml": COPIER, "dmp/dmp.json.jinja": "{{ study.missing.attribute }}"})
+    out = tmp_path / "dmp.json"
+    result = bootstrap(repository, out, "--data", "study=Kept", "--defaults")
+    assert result.exit_code == 1 and "answers are in" in result.output
+    assert not out.exists() and saved_answers(out)["study"] == "Kept"
+
+
+def test_saved_answer_no_longer_valid(tmp_path):
+    copier_yml = COPIER + """\
+size:
+  type: str
+  choices: [small, large]
+  default: small
+name:
+  type: str
+  default: ok
+  validator: "{% if name == 'bad' %}refused{% endif %}"
+"""
+    repository = git_template(tmp_path / "tpl", {"copier.yml": copier_yml,
+                                                 "dmp/dmp.json.jinja": DMP})
+    out = tmp_path / "dmp.json"
+    out.with_name("dmp.answers.yml").write_text("name: bad\nsize: huge\ngone: 1\n")
+    result = bootstrap(repository, out, "--defaults")
+    assert result.exit_code == 0, result.output
+    assert (saved_answers(out)["name"], saved_answers(out)["size"]) == ("ok", "small")
 
 
 def test_invalid_plan_is_kept(tmp_path, repository):
