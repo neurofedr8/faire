@@ -319,7 +319,9 @@ def plan_cmd(dataset_path, ci_render, stage, project_path) -> None:
 
     try:
         pipe = T.pipeline(ds, branch, stage, downstream, sync, superdataset, previews,
-                          cache_runner=os.environ.get("FAIRE_CACHE_RUNNER") or None)
+                          cache_runner=os.environ.get("FAIRE_CACHE_RUNNER") or None,
+                          git_runner=os.environ.get("FAIRE_GIT_RUNNER") or None,
+                          data_runner=os.environ.get("FAIRE_DATA_RUNNER") or None)
     except (T.TaskError, RuleError) as exc:
         raise click.ClickException(str(exc)) from exc
     for name, reason in pipe.skipped:

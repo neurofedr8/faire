@@ -61,6 +61,8 @@ Set on the root group:
 | `FAIRE_SETUP` | optional shell commands run first in every job, e.g. installing faire on `alpine:3` |
 | `FAIRE_ARTIFACTS_EXPIRE` | optional: how long report artifacts are kept (`expire_in`, default `30 days`) |
 | `FAIRE_CACHE_RUNNER` | optional: tag of the runner filling the local collection cache (see below); without it no `cache` job runs |
+| `FAIRE_GIT_RUNNER` | optional: tag of faire's jobs needing no annexed content (see Runners); unset or empty leaves them untagged |
+| `FAIRE_DATA_RUNNER` | optional: tag of faire's jobs moving or checking annexed content; unset or empty leaves them untagged |
 
 Every job checks out the latest head of its branch (jobs of a wave push one after the other),
 resets `origin` to the project URL and removes the runner's `insteadOf` rules that rewrite
@@ -86,6 +88,32 @@ rule); a report's relative links to other artifact files then resolve too.
 
 Release distributions may be GitLab projects (`https://<server>/<path>.git`): faire creates
 them on first use. They carry git only, so their `wanted` content must live in git.
+
+## Runners
+
+Two variables keep the jobs that need no data off the runners holding it. A template's
+`.gitlab-ci.yml` can set them, and a group variable overrides it.
+
+| Variable | Tags the jobs |
+|---|---|
+| `FAIRE_GIT_RUNNER` | `update`, `status`, `merge`, `use-as-pilot`, `mark-missing-*` and the empty pipeline's `nothing` |
+| `FAIRE_DATA_RUNNER` | `sync-accepted`, `release`, `tag` and `verify` |
+
+Jobs of rules, checks and proposals take only their entry's `faire-runner`, and have no tag
+without one. One runner can hold several tags.
+
+Give a runner the storage secrets it needs in its `config.toml` rather than in GitLab
+variables, which reach the jobs of every runner:
+
+```toml
+[[runners]]
+  environment = ["AWS_ACCESS_KEY_ID=<key id>", "AWS_SECRET_ACCESS_KEY=<secret key>"]
+```
+
+Tags are not access control: whoever edits the CI configuration can pick any tag. Limit what
+a job can reach with the mounts and credentials of each runner. Every runner also receives
+`FAIRE_GITLAB_TOKEN`, which can push to protected branches and so reach any CI variable:
+trust every runner you register.
 
 ## Verifying storage
 

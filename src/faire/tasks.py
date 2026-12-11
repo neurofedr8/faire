@@ -15,6 +15,7 @@ import posixpath
 import re
 import subprocess
 from dataclasses import asdict, dataclass, field, replace
+from functools import partial
 from pathlib import Path
 
 import yaml
@@ -459,6 +460,7 @@ class Pipeline:
 
     jobs: list[tuple[str, str]] = field(default_factory=list)  # (name, command), run first
     job_runners: dict[str, str] = field(default_factory=dict)  # job name -> runner tag
+    git_runner: str | None = None  # tag of the status, merge, mark-missing and empty jobs
     tasks: list[Task] = field(default_factory=list)  # then tasks, followed by status
     checks: list[Check] = field(default_factory=list)  # only on a settled session branch
     stage: str = "collection"
@@ -475,46 +477,59 @@ class Pipeline:
 def pipeline(ds: Dataset, branch: str, stage: str = "collection",
              downstream: tuple[str, ...] = (), sync: bool = False,
              superdataset: bool = False, previews: tuple[str, ...] = (),
-             cache_runner: str | None = None) -> Pipeline:
+             cache_runner: str | None = None, git_runner: str | None = None,
+             data_runner: str | None = None) -> Pipeline:
     """The pipeline of ``branch``: only ``verify`` when ``FAIRE_VERIFY`` is set; ``update`` on
     ``base``; sync and downstream triggers on
     ``dev`` (pilots do not cascade); ``faire propose`` on ``pilot`` when the dataset has
     proposal entries; tasks then status, or the applicable checks, a manual merge (and use as
     pilot) and the ``previews`` triggers when nothing is due, on a session branch; release on the
     superdataset's ``rel/*`` and tagging on its ``main``, and on its ``dev`` the collection
-    cache fill on ``cache_runner`` (a runner tag) when given; nothing elsewhere."""
+    cache fill on ``cache_runner`` (a runner tag) when given; nothing elsewhere.
+
+    faire's own jobs are tagged ``data_runner`` when they move or check annexed content and
+    ``git_runner`` otherwise; jobs of rules, checks and proposals only by their entry."""
     from faire import lifecycle as L
 
+    rendered = partial(Pipeline, git_runner=git_runner)
+
+    def tagged(runner: str | None, *names: str) -> dict[str, str]:
+        return {n: runner for n in names} if runner else {}
+
     if os.environ.get("FAIRE_VERIFY"):  # a schedule (or a manual run) checking storage
-        return Pipeline(jobs=[("verify", "faire verify")], artifacts={
+        return rendered(jobs=[("verify", "faire verify")],
+                        job_runners=tagged(data_runner, "verify"), artifacts={
             "verify": Artifacts(("faire-verify.json",), "always")})
     if superdataset and branch.startswith("rel/"):
-        return Pipeline(jobs=[("release", "faire release")])
+        return rendered(jobs=[("release", "faire release")],
+                        job_runners=tagged(data_runner, "release"))
     if superdataset and branch == "main":
-        return Pipeline(jobs=[("tag", "faire release --tag")])
+        return rendered(jobs=[("tag", "faire release --tag")],
+                        job_runners=tagged(data_runner, "tag"))
 
     if branch == BASE:
-        return Pipeline(jobs=[("update", "faire run --task update")])
+        return rendered(jobs=[("update", "faire run --task update")],
+                        job_runners=tagged(git_runner, "update"))
     if branch == "dev":
         jobs = [("sync-accepted", "faire sync --stage accepted")] if sync else []
-        runners = {}
+        runners = tagged(data_runner, "sync-accepted") if sync else {}
         if superdataset and cache_runner:
             jobs.append(("cache", "faire cache"))
             runners["cache"] = cache_runner
-        return Pipeline(jobs=jobs, job_runners=runners, downstream=downstream)
+        return rendered(jobs=jobs, job_runners=runners, downstream=downstream)
     if branch == "pilot":
         found = proposals(ds)
         runners = [e.runner for e in found.values() if e.runner]
-        return Pipeline(jobs=[("propose", "faire propose")] if found else [],
+        return rendered(jobs=[("propose", "faire propose")] if found else [],
                         job_runners={"propose": runners[0]} if runners else {})
     label = sample_of(branch)
     if label is None:
-        return Pipeline()
+        return rendered()
     found = plan(ds, branch)
     entities = parse_label(label)
     if found:
         rules = load(ds)[0]
-        return Pipeline(tasks=found, artifacts={
+        return rendered(tasks=found, artifacts={
             _job("task-", t.id): _expanded(rules[t.rule].artifacts, entities)
             for t in found if rules[t.rule].artifacts.paths})
     checks, skipped = check_list(ds, stage, label)
@@ -532,7 +547,7 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
                 checks = [replace(c, blocking=False) if c.name in own else c for c in checks]
             else:
                 gate = own
-    return Pipeline(checks=checks, stage=stage, pending=pending, merge=True,
+    return rendered(checks=checks, stage=stage, pending=pending, merge=True,
                     downstream=previews, pilot_gate_excludes=gate, skipped=tuple(skipped),
                     artifacts={_job("check-", c.name): _expanded(c.artifacts, entities)
                                for c in checks if c.artifacts.paths})
@@ -619,13 +634,20 @@ def render_gitlab(p: Pipeline) -> str:
         jobs[job_name]["after_script"] = [f"faire report --{kind} '{ident}'"]
     if len(jobs) == 2:
         jobs["nothing"] = {"stage": "jobs", "script": ["echo nothing to do"]}
+    if p.git_runner:
+        own = ["status", "merge", "use-as-pilot", "nothing"]
+        own += [_job("mark-missing-", stream) for stream in p.pending]
+        for name in own:
+            if name in jobs:
+                jobs[name]["tags"] = [p.git_runner]
     return yaml.safe_dump(jobs, sort_keys=False)
 
 
 def render_github(p: Pipeline) -> str:
     """Inputs for a GitHub Actions workflow: plain jobs, one task matrix per dependency level,
     a check matrix, pending streams, the checks gating use as pilot (None: not offered) and
-    downstream repositories."""
+    downstream repositories. ``git_runner``, when set, is for the jobs not listed with a runner:
+    status, merge and mark-missing."""
     return json.dumps({
         "jobs": [{"name": n, "run": c,
                   **({"runner": p.job_runners[n]} if n in p.job_runners else {}),
@@ -642,6 +664,7 @@ def render_github(p: Pipeline) -> str:
         "use_as_pilot": None if p.pilot_gate_excludes is None else [
             c.name for c in p.checks if c.blocking and c.name not in p.pilot_gate_excludes],
         "downstream": list(p.downstream),
+        **({"git_runner": p.git_runner} if p.git_runner else {}),
     }, indent=1)
 
 

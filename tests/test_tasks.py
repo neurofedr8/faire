@@ -286,3 +286,54 @@ def test_cli_plan(project, tmp_path):
     result = CliRunner().invoke(main, ["plan", "--dataset", ds.path])
     assert result.exit_code == 0, result.output
     assert [t["id"] for t in json.loads(result.output)] == ["convert:subject-06_session-a"]
+
+
+def tags(pipe: T.Pipeline) -> dict:
+    return {name: job["tags"] for name, job in yaml.safe_load(T.render_gitlab(pipe)).items()
+            if isinstance(job, dict) and "tags" in job}
+
+
+def test_runner_tags_by_branch(project, tmp_path):
+    ds = clone(source=str(project.path("rawdata")), path=str(tmp_path / "c"),
+               result_renderer="disabled")
+    runners = dict(git_runner="git", data_runner="data")
+    dev = T.pipeline(ds, "dev", sync=True, **runners)
+    assert tags(dev) == {"sync-accepted": ["data"]}
+    assert tags(T.pipeline(ds, "base", **runners)) == {"update": ["git"]}
+    assert tags(T.pipeline(ds, "rel/1.0", superdataset=True, **runners)) == {"release": ["data"]}
+    assert tags(T.pipeline(ds, "main", superdataset=True, **runners)) == {"tag": ["data"]}
+    assert tags(T.pipeline(ds, "other", **runners)) == {"nothing": ["git"]}
+
+
+def test_runner_tags_of_rendered_jobs(monkeypatch):
+    checks = [Check("validate", True, ("collection",), "check ."),
+              Check("own", True, ("collection",), "", runner="gpu")]
+    settled = T.Pipeline(checks=checks, pending=("physio",), merge=True,
+                         pilot_gate_excludes=(), git_runner="git")
+    assert tags(settled) == {"check-own": ["gpu"], "mark-missing-physio": ["git"],
+                             "merge": ["git"], "use-as-pilot": ["git"]}
+    # a rule without a runner stays untagged
+    wave = T.Pipeline(tasks=[T.Task("physio:s", "physio", "s")], git_runner="git")
+    assert tags(wave) == {"status": ["git"]}
+    assert json.loads(T.render_github(wave))["git_runner"] == "git"
+
+
+def test_runner_variables_reach_plan(project, tmp_path, monkeypatch):
+    ds = clone(source=str(project.path("rawdata")), path=str(tmp_path / "c"),
+               result_renderer="disabled")
+    ds.repo.call_git(["checkout", "-q", "dev"])
+
+    def jobs():
+        args = ["plan", "--dataset", ds.path, "--ci-render", "gitlab"]
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 0, result.output
+        return yaml.safe_load(result.stdout)
+
+    monkeypatch.setenv("FAIRE_VERIFY", "1")
+    monkeypatch.setenv("FAIRE_DATA_RUNNER", "data")
+    assert jobs()["verify"]["tags"] == ["data"]
+    monkeypatch.setenv("FAIRE_DATA_RUNNER", "")
+    assert "tags" not in jobs()["verify"]
+    monkeypatch.delenv("FAIRE_VERIFY")
+    monkeypatch.setenv("FAIRE_GIT_RUNNER", "")
+    assert not any("tags" in j for j in jobs().values() if isinstance(j, dict))
