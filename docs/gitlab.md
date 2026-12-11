@@ -115,6 +115,52 @@ a job can reach with the mounts and credentials of each runner. Every runner als
 `FAIRE_GITLAB_TOKEN`, which can push to protected branches and so reach any CI variable:
 trust every runner you register.
 
+### Setting up a host's runners
+
+`faire runners` renders the `runners` template of a collection into a directory (typically
+the deployment files of one host) and creates the group runners it lists:
+
+```
+export FAIRE_GITLAB_TOKEN=<group access token>
+faire runners https://github.com/neurofedr8/faire-bids.git /srv/faire-runners \
+    --platform gitlab --platform-url https://gitlab.example.org --group lab/study
+```
+
+The token needs the Owner role on the group and the `create_runner` scope, plus
+`manage_runner` to replace the token of an existing runner. faire does not start the
+containers: do that from the directory afterwards. The questions of the template (which roles
+the host serves, its name, paths) are asked as for `faire bootstrap`, with the same
+`--vcs-ref`, `--data`, `--data-file` and `--defaults`; the answers are kept in the directory
+and used again by the next run, which overwrites the rendered files, so change the answers
+rather than editing them.
+
+The template lists its runners in `runners.yml`, one entry per runner:
+
+```yaml
+sensitive:                       # the name: it names the token below
+  description: sensitive@host1   # identifies the runner in the group: unique per host
+  tags: [sensitive-runner]
+  protected: true                # only jobs of protected branches and tags
+  run_untagged: false
+```
+
+The other files of the template hold two placeholders that faire fills in: `@TOKEN:<name>@`
+is the token of the runner `<name>`, and `@ENV:<NAME>@` the value of an environment variable
+of the command, which must be set. A file holding either is readable by its owner only, and
+neither is printed nor kept in the answers.
+
+- The tokens are recorded in `.faire-runners.json` of the directory. A run creates no runner
+  that has one, so run it again after changing the template.
+- A group that has a runner of that description and a directory without its token (lost, or
+  another host's) fails; `--reset-token` replaces that runner's token.
+- Without Owner access, create the runners by hand and give each token in
+  `FAIRE_RUNNER_TOKEN_<NAME>` (the name upper-cased, e.g. `FAIRE_RUNNER_TOKEN_SENSITIVE`);
+  faire then calls no platform (leave out `--platform`).
+- `--dry-run` reports what would be created or reset and changes nothing.
+
+The directory holds the runners' tokens and perhaps storage secrets: keep it out of git, and
+remember that whoever reads it, or reaches the Docker socket a runner uses, controls the host.
+
 ## Verifying storage
 
 `faire verify` checks that each distribution's storage holds the annexed content of the

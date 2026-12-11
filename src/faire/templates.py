@@ -199,3 +199,27 @@ def merge(ds: Dataset, rendered: Path) -> None:
                  ".faire/** annex.largefiles=nothing"):
         text = text.rstrip("\n") + ("\n" if text else "") + rule + "\n"
     attrs.write_text(text)
+
+
+def render_kind(repository: str, kind: str, dest: Path, directory: Path,
+                vcs_ref: str | None = None, answers: dict[str, Any] | None = None,
+                defaults: bool = False) -> None:
+    """Render the ``kind`` template of ``repository`` into the new directory ``dest``.
+
+    The answers recorded in ``directory`` by an earlier rendering pre-fill the questions
+    (``answers`` and ``defaults`` as for :func:`render_dmp`); ``dest`` holds the new ones."""
+    previous = {k: v for k, v in _read_answers(directory / ANSWERS_FILE).items()
+                if not k.startswith("_")}
+    dest.mkdir(parents=True, exist_ok=True)
+    if previous:
+        (dest / ANSWERS_FILE).write_text(yaml.safe_dump(previous), encoding="utf-8")
+    try:
+        with Worker(src_path=repository, dst_path=dest, data={**(answers or {}), "kind": kind},
+                    answers_file=ANSWERS_FILE, vcs_ref=vcs_ref, defaults=defaults,
+                    overwrite=True, quiet=True, unsafe=False) as worker:
+            worker.run_copy()
+            _save_answers(dest / ANSWERS_FILE, previous, worker)
+    except Exception as exc:  # copier raises many types for fetch and render failures
+        if isinstance(exc, KeyboardInterrupt):
+            raise
+        raise TemplateError(f"cannot render the {kind!r} template of {repository}: {exc}") from exc

@@ -32,6 +32,16 @@ class PullRequest:
     url: str = ""
 
 
+@dataclass(frozen=True)
+class RunnerSpec:
+    """A CI runner of the root group, as the platform keeps it."""
+
+    description: str  # identifies the runner in the group
+    tags: tuple[str, ...] = ()
+    protected: bool = False  # runs only jobs of protected branches and tags
+    run_untagged: bool = False
+
+
 class Platform(ABC):
     name = "platform"
     #: True when the platform nests groups; otherwise `a/b` is stored as `a.b` under the root group
@@ -121,6 +131,18 @@ class Platform(ABC):
     @abstractmethod
     def approvers(self, repo: Repository, number: int) -> list[str]:
         """Users who approved pull request ``number``, the automation identity excluded."""
+
+    def find_runner(self, description: str) -> str | None:
+        """Identifier of the root group's runner with this description, if any."""
+        raise PlatformError(f"{self.name} does not provision runners")
+
+    def create_runner(self, spec: RunnerSpec) -> tuple[str, str]:
+        """Create a runner of the root group; return its identifier and authentication token."""
+        raise PlatformError(f"{self.name} does not provision runners")
+
+    def reset_runner_token(self, runner_id: str) -> str:
+        """Replace the runner's authentication token; return the new one."""
+        raise PlatformError(f"{self.name} does not provision runners")
 
     @abstractmethod
     def start_pipeline(self, repo: Repository, ref: str, variables: dict[str, str]) -> str:

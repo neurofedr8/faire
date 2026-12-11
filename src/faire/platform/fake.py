@@ -9,7 +9,7 @@ from pathlib import Path
 from datalad.runner.exception import CommandError
 from datalad.support.gitrepo import GitRepo
 
-from faire.platform import Platform, PlatformError, PullRequest, Repository
+from faire.platform import Platform, PlatformError, PullRequest, Repository, RunnerSpec
 
 logger = logging.getLogger("faire.platform.fake")
 
@@ -40,6 +40,8 @@ class FakePlatform(Platform):
         self.subgroups = subgroups
         self.repos: dict[str, FakeRepo] = {}
         self.pipelines: list[tuple[str, str, dict[str, str]]] = []
+        self.runners: dict[str, tuple[RunnerSpec, str]] = {}  # id -> spec, token
+        self.runners_allowed = True  # False: the token may not create or reset runners
 
     def get_repository(self, path: str) -> Repository | None:
         entry = self.repos.get(path)
@@ -162,6 +164,27 @@ class FakePlatform(Platform):
     def approve(self, repo: Repository, number: int, user: str) -> None:
         """What a reviewer does on the platform."""
         self.entry(repo).approved.setdefault(number, []).append(user)
+
+    def find_runner(self, description: str) -> str | None:
+        return next((i for i, (s, _) in self.runners.items() if s.description == description),
+                    None)
+
+    def create_runner(self, spec: RunnerSpec) -> tuple[str, str]:
+        if not self.runners_allowed:
+            raise PlatformError("fake: not allowed to create a runner: needs the Owner role "
+                                "on the group and the `create_runner` token scope")
+        ident = str(len(self.runners) + 1)
+        self.runners[ident] = (spec, f"glrt-{ident}-1")
+        return ident, self.runners[ident][1]
+
+    def reset_runner_token(self, runner_id: str) -> str:
+        if not self.runners_allowed:
+            raise PlatformError("fake: not allowed to reset the token of a runner: needs the "
+                                "`manage_runner` token scope")
+        spec, token = self.runners[runner_id]
+        number = int(token.rsplit("-", 1)[1]) + 1
+        self.runners[runner_id] = (spec, f"glrt-{runner_id}-{number}")
+        return self.runners[runner_id][1]
 
     def start_pipeline(self, repo: Repository, ref: str, variables: dict[str, str]) -> str:
         self.entry(repo)
