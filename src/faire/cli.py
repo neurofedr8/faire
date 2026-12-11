@@ -74,24 +74,13 @@ def _validate_file(dmp_file) -> None:
               "their default.")
 def bootstrap_cmd(repository, dmp_file, vcs_ref, data, data_file, defaults) -> None:
     """Write a first ma-DMP to DMP_FILE from the questions of REPOSITORY's `dmp` template."""
-    import yaml
-
     from faire.templates import TemplateError, render_dmp
 
     if dmp_file.exists():
         raise click.ClickException(f"{dmp_file} exists: not overwritten")
     if not dmp_file.parent.is_dir():
         raise click.ClickException(f"no directory {dmp_file.parent}")
-    answers = {}
-    if data_file:
-        answers = yaml.safe_load(data_file.read_text(encoding="utf-8")) or {}
-        if not isinstance(answers, dict):
-            raise click.UsageError("--data-file must map question names to answers")
-    for item in data:
-        name, sep, value = item.partition("=")
-        if not sep:
-            raise click.UsageError(f"--data {item!r} is not NAME=VALUE")
-        answers[name] = value
+    answers = _answers(data, data_file)
     saved = dmp_file.with_name(f"{dmp_file.stem}.answers.yml")
     try:
         text = render_dmp(repository, vcs_ref, answers, defaults, answers_file=saved)
@@ -107,6 +96,66 @@ def bootstrap_cmd(repository, dmp_file, vcs_ref, data, data_file, defaults) -> N
         f.write(text)
     click.echo(f"wrote {dmp_file}")
     _validate_file(dmp_file)
+
+
+def _answers(data: tuple[str, ...], data_file: Path | None) -> dict:
+    """Answers given in advance: the file's, then ``NAME=VALUE`` items over them."""
+    import yaml
+
+    answers = {}
+    if data_file:
+        answers = yaml.safe_load(data_file.read_text(encoding="utf-8")) or {}
+        if not isinstance(answers, dict):
+            raise click.UsageError("--data-file must map question names to answers")
+    for item in data:
+        name, sep, value = item.partition("=")
+        if not sep:
+            raise click.UsageError(f"--data {item!r} is not NAME=VALUE")
+        answers[name] = value
+    return answers
+
+
+@main.command("runners")
+@click.argument("repository")
+@click.argument("directory", type=click.Path(file_okay=False, path_type=Path))
+@click.option("--vcs-ref", help="Template tag, branch or commit (default: the latest tag).")
+@click.option("--data", "data", multiple=True, metavar="NAME=VALUE",
+              help="Answer a question in advance; may be repeated.")
+@click.option("--data-file", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help="YAML file of answers given in advance.")
+@click.option("--defaults", is_flag=True, help="Ask nothing: unanswered questions take "
+              "their default.")
+@click.option("--platform", "platform_kind", type=click.Choice(["none", "gitlab"]),
+              default="none", help="Where to create the runners; without one, tokens made by "
+              "hand are given in FAIRE_RUNNER_TOKEN_<NAME>.")
+@click.option("--group", help="Root group on the platform.")
+@click.option("--platform-url", help="Platform URL, e.g. https://gitlab.example.org.")
+@click.option("--reset-token", is_flag=True,
+              help="Replace the token of a runner the group has but this directory lacks.")
+@click.option("--dry-run", is_flag=True, help="Report what would change, change nothing.")
+def runners_cmd(repository, directory, vcs_ref, data, data_file, defaults, platform_kind, group,
+                platform_url, reset_token, dry_run) -> None:
+    """Set up the runners of this host: render the `runners` template of REPOSITORY into
+    DIRECTORY and create the runners it lists, with their tokens filled in."""
+    import tempfile
+
+    from faire.runners import RunnersError, provision
+    from faire.templates import TemplateError, render_kind
+
+    answers = _answers(data, data_file)
+    with tempfile.TemporaryDirectory() as tmp:
+        rendered = Path(tmp) / "out"
+        try:
+            render_kind(repository, "runners", rendered, directory, vcs_ref, answers, defaults)
+            report = provision(rendered, directory,
+                               lambda: _platform(platform_kind, group, platform_url),
+                               reset_token=reset_token, dry_run=dry_run)
+        except (TemplateError, RunnersError) as exc:
+            raise click.ClickException(str(exc)) from exc
+    for line in report:
+        click.echo(line)
+    if not dry_run:
+        click.echo(f"wrote {directory}")
 
 
 def _platform(kind: str, group: str | None, url: str | None):
@@ -319,7 +368,9 @@ def plan_cmd(dataset_path, ci_render, stage, project_path) -> None:
 
     try:
         pipe = T.pipeline(ds, branch, stage, downstream, sync, superdataset, previews,
-                          cache_runner=os.environ.get("FAIRE_CACHE_RUNNER") or None)
+                          cache_runner=os.environ.get("FAIRE_CACHE_RUNNER") or None,
+                          git_runner=os.environ.get("FAIRE_GIT_RUNNER") or None,
+                          data_runner=os.environ.get("FAIRE_DATA_RUNNER") or None)
     except (T.TaskError, RuleError) as exc:
         raise click.ClickException(str(exc)) from exc
     for name, reason in pipe.skipped:

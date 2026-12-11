@@ -9,7 +9,14 @@ from typing import Any
 import gitlab
 from gitlab import exceptions as gle
 
-from faire.platform import Platform, PlatformError, PullRequest, Repository, credentials
+from faire.platform import (
+    Platform,
+    PlatformError,
+    PullRequest,
+    Repository,
+    RunnerSpec,
+    credentials,
+)
 
 logger = logging.getLogger("faire.platform.gitlab")
 
@@ -258,6 +265,49 @@ class GitLabPlatform(Platform):
             raise self._wrap(exc) from exc
         names = [a["user"]["username"] for a in getattr(state, "approved_by", [])]
         return [n for n in names if n != me]
+
+    def find_runner(self, description: str) -> str | None:
+        try:
+            group = self.gl.groups.get(self.group)
+            runners = group.runners.list(get_all=True)
+        except gle.GitlabError as exc:
+            raise self._wrap(exc) from exc
+        found = [str(r.id) for r in runners if r.description == description]
+        if len(found) > 1:
+            raise PlatformError(f"GitLab: {len(found)} runners of {self.group} are described "
+                                f"{description!r}")
+        return found[0] if found else None
+
+    def create_runner(self, spec: RunnerSpec) -> tuple[str, str]:
+        try:
+            group = self.gl.groups.get(self.group)
+            made = self.gl.http_post("/user/runners", post_data={
+                "runner_type": "group_type", "group_id": group.id,
+                "description": spec.description, "tag_list": list(spec.tags),
+                "run_untagged": spec.run_untagged,
+                "access_level": "ref_protected" if spec.protected else "not_protected"})
+        except gle.GitlabAuthenticationError as exc:
+            raise self._denied("create", exc) from exc
+        except gle.GitlabError as exc:
+            if getattr(exc, "response_code", None) in (401, 403):
+                raise self._denied("create", exc) from exc
+            raise self._wrap(exc) from exc
+        return str(made["id"]), made["token"]
+
+    def reset_runner_token(self, runner_id: str) -> str:
+        try:
+            made = self.gl.http_post(f"/runners/{runner_id}/reset_authentication_token")
+        except gle.GitlabError as exc:
+            if getattr(exc, "response_code", None) in (401, 403):
+                raise self._denied("reset the token of", exc) from exc
+            raise self._wrap(exc) from exc
+        return made["token"]
+
+    def _denied(self, action: str, exc: Exception) -> PlatformError:
+        return PlatformError(
+            f"GitLab: not allowed to {action} a runner of {self.group}: this needs the Owner "
+            f"role on the group and a token with the `create_runner` (creating) or "
+            f"`manage_runner` (resetting a token) scope ({exc})")
 
     def start_pipeline(self, repo: Repository, ref: str, variables: dict[str, str]) -> str:
         try:
