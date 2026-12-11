@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+
 from datalad.api import Dataset
 
 from faire.state import BASE, branch_for, tree
+
+logger = logging.getLogger("faire.branches")
 
 
 def bump_source(ds: Dataset, sub: str, ref: str = "dev", save: bool = True) -> bool:
@@ -51,6 +55,7 @@ def checkout_sources(ds: Dataset) -> None:
             continue
         try:
             source.repo.call_git(["cat-file", "-e", f"{oid}^{{commit}}"])
-        except Exception:
+        except Exception as exc:
+            logger.debug("%s not found, fetching origin: %s", oid, exc)
             source.repo.call_git(["fetch", "-q", "origin"])
         source.repo.call_git(["checkout", "-q", "--detach", oid])

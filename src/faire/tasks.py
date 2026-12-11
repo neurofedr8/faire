@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import glob
 import json
+import logging
 import os
 import posixpath
 import re
@@ -42,6 +43,8 @@ from faire.state import (
     sample_of,
     tree,
 )
+
+logger = logging.getLogger("faire.tasks")
 
 PUSH_RETRIES = 5
 ARTIFACTS_EXPIRE = "30 days"  # default of FAIRE_ARTIFACTS_EXPIRE
@@ -195,7 +198,8 @@ def _ref_exists(ds: Dataset, ref: str) -> bool:
     try:
         ds.repo.call_git(["rev-parse", "-q", "--verify", ref], read_only=True)
         return True
-    except CommandError:
+    except CommandError as exc:
+        logger.debug("%s does not exist: %s", ref, exc)
         return False
 
 
@@ -235,7 +239,8 @@ def publish(ds: Dataset, branch: str, ci: bool = False) -> None:
             ds.repo.call_git(["push", "-q", "--no-verify", *options, "origin",
                               f"HEAD:refs/heads/{branch}", "git-annex"])
             return
-        except CommandError:
+        except CommandError as exc:
+            logger.debug("push of %s refused, attempt %d: %s", branch, attempt + 1, exc)
             if attempt == PUSH_RETRIES - 1:
                 raise
             ds.repo.call_git(["fetch", "-q", "origin",

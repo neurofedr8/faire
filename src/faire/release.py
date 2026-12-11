@@ -12,6 +12,7 @@ superdataset and every dataset at its released commit, and push the tags.
 
 from __future__ import annotations
 
+import logging
 import os
 import posixpath
 from dataclasses import dataclass
@@ -28,6 +29,8 @@ from faire.plan import Plan
 from faire.project import DATASET_ID
 from faire.state import TRAILER_SAMPLE, git, log, tree
 from faire.tasks import run_checks
+
+logger = logging.getLogger("faire.release")
 
 PREFIX = "rel/"
 DATES_REFERENCE = 1514764800  # 2018-01-01, the default of `datalad check-dates`
@@ -124,7 +127,8 @@ def ancestry(sup: Dataset, found: list[Member]) -> list[str]:
                 continue  # streams are not released
             try:
                 git(source.ds, "merge-base", "--is-ancestor", oid, source.commit)
-            except CommandError:
+            except CommandError as exc:
+                logger.debug("%s is not shown to be an ancestor of %s: %s", oid, source.commit, exc)
                 errors.append(f"{m.ident}: {path} at {oid[:8]} is not an ancestor of the "
                               f"released {source.ident} ({source.commit[:8]})")
     return errors
@@ -156,7 +160,8 @@ def fake_dated(ds: Dataset, commit: str) -> bool:
     try:
         value = git(ds, "config", "--blob", f"{commit}:.datalad/config", "--bool",
                     "--get", "datalad.fake-dates")
-    except CommandError:  # no such file or key
+    except CommandError as exc:  # no such file or key
+        logger.debug("datalad.fake-dates not read at %s: %s", commit, exc)
         return False
     return value.strip() == "true"
 
@@ -213,7 +218,8 @@ def _attach(ds: Dataset, t: Target) -> None:
             ds.repo.call_git(["fetch", "-q", name,
                               f"+refs/heads/git-annex:refs/remotes/{name}/git-annex"])
             ds.repo.call_annex(["merge"])
-        except CommandError:
+        except CommandError as exc:
+            logger.debug("cannot fetch the git-annex branch of %s: %s", name, exc)
             pass  # nothing pushed there yet
 
 
@@ -223,7 +229,8 @@ def _missing(ds: Dataset, ident: str, t: Target, commit: str, ref: str) -> list[
     if ds.config.get(f"remote.{name}.url"):
         try:
             heads = ds.repo.call_git(["ls-remote", name, ref])
-        except CommandError:
+        except CommandError as exc:
+            logger.debug("cannot list %s on %s: %s", ref, name, exc)
             heads = ""
         if commit not in heads:
             out.append(f"{ident}: {t.title} lacks commit {commit[:8]} on {ref}")
@@ -286,7 +293,8 @@ def tag(sup: Dataset, plan: Plan) -> list[str]:
         sup.repo.call_git(["fetch", "-q", "origin",
                            f"+refs/heads/{ref}:refs/remotes/origin/{ref}"])
         released = f"refs/remotes/origin/{ref}"
-    except CommandError:  # the branch was deleted with the merge: its head is merged in
+    except CommandError as exc:  # the branch was deleted with the merge: its head is merged in
+        logger.debug("cannot fetch %s, comparing with the merged head: %s", ref, exc)
         released = "HEAD^2"
     if git(sup, "rev-parse", "HEAD^{tree}") != git(sup, "rev-parse", released + "^{tree}"):
         raise ReleaseError(f"main differs from the released {ref}; release again")

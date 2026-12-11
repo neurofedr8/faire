@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
+import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,8 +18,11 @@ from datalad.runner.gitrunner import GitWitlessRunner
 from faire.layout import Unit
 from faire.plan import Template
 
+logger = logging.getLogger("faire.templates")
+
 ANSWERS_FILE = ".copier-answers.yml"
 FAKE_DATES = "datalad.fake-dates"
+DMP_KIND = "dmp"  # the `kind` a repository offers to bootstrap a ma-DMP
 
 
 class TemplateError(RuntimeError):
@@ -39,6 +45,34 @@ def render(template: Template, dest: Path, context: dict[str, Any]) -> None:
         raise TemplateError(
             f"cannot render {template.repository} at {template.version}: {exc}"
         ) from exc
+
+
+def render_dmp(repository: str, vcs_ref: str | None = None,
+               answers: dict[str, Any] | None = None, defaults: bool = False) -> str:
+    """The ma-DMP written by the ``dmp`` template of ``repository``.
+
+    Questions without a given answer are asked in the terminal, or take their default with
+    ``defaults``. The template sees ``created``, the current time.
+    """
+    created = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with tempfile.TemporaryDirectory() as tmp:
+        dest = Path(tmp) / "out"
+        try:
+            copier.run_copy(
+                repository, str(dest),
+                data={"created": created, **(answers or {}), "kind": DMP_KIND},
+                vcs_ref=vcs_ref, defaults=defaults, quiet=True, unsafe=False,
+            )
+        except KeyboardInterrupt:  # copier's interrupt is also an Exception
+            raise
+        except Exception as exc:  # copier raises many types for fetch and render failures
+            raise TemplateError(
+                f"cannot render the {DMP_KIND!r} template of {repository}: {exc}"
+            ) from exc
+        written = dest / "dmp.json"
+        if not written.is_file():
+            raise TemplateError(f"{repository} has no {DMP_KIND!r} template: no dmp.json")
+        return written.read_text(encoding="utf-8")
 
 
 def context(unit: Unit) -> dict[str, Any]:
@@ -71,7 +105,8 @@ def fake_dates(rendered: Path) -> bool:
         out = GitWitlessRunner().run(
             ["git", "config", "-f", str(config), "--bool", "--get", FAKE_DATES],
             protocol=StdOutCapture)
-    except CommandError:  # unset
+    except CommandError as exc:  # unset
+        logger.debug("fake dates not set in %s: %s", config, exc)
         return False
     return out["stdout"].strip() == "true"
 

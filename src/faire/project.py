@@ -7,6 +7,7 @@ existing dataset are reported and never applied.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import tempfile
@@ -25,6 +26,8 @@ from faire.layout import SOURCEDATA, Unit
 from faire.plan import Plan
 from faire.platform import Platform, relative_url
 from faire.state import BASE
+
+logger = logging.getLogger("faire.project")
 
 DATASET_ID = "faire.dataset-id"
 INSTANCE = "faire.instance"
@@ -432,7 +435,8 @@ def set_submodule_url(ds: Dataset, sub: str, url: str) -> None:
     try:
         ds.repo.call_git(["config", "-f", gitmodules, "--unset-all",
                           f"submodule.{sub}.datalad-url"], expect_fail=True)
-    except CommandError:
+    except CommandError as exc:
+        logger.debug("no datalad-url to unset for %s: %s", sub, exc)
         pass
 
 

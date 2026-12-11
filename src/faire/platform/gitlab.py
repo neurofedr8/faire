@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
@@ -9,6 +10,8 @@ import gitlab
 from gitlab import exceptions as gle
 
 from faire.platform import Platform, PlatformError, PullRequest, Repository, credentials
+
+logger = logging.getLogger("faire.platform.gitlab")
 
 MAINTAINER = 40  # GitLab access levels
 NO_ACCESS = 0
@@ -33,6 +36,7 @@ class GitLabPlatform(Platform):
         try:
             return manager.get(path)
         except gle.GitlabGetError as exc:
+            logger.debug("GitLab lookup of %s failed: %s", path, exc)
             if exc.response_code == 404:
                 return None
             raise self._wrap(exc) from exc
@@ -104,11 +108,14 @@ class GitLabPlatform(Platform):
                 project.protectedbranches.create(payload)
                 return
             except gle.GitlabCreateError as exc:
+                logger.debug("GitLab did not protect %r, replacing the protection: %s",
+                             pattern, exc)
                 if exc.response_code != 409 and "already" not in str(exc.error_message):
                     raise self._wrap(exc) from exc
             try:
                 project.protectedbranches.get(pattern).delete()
-            except gle.GitlabGetError:
+            except gle.GitlabGetError as exc:
+                logger.debug("no protection of %r to delete yet: %s", pattern, exc)
                 time.sleep(1)
             if attempt == 4:
                 raise PlatformError(f"GitLab: cannot protect {pattern!r} on {repo.path}")
@@ -174,6 +181,8 @@ class GitLabPlatform(Platform):
                                                        "description": description})
                     return self._pr(mr)
                 except gle.GitlabCreateError as exc:
+                    logger.debug("GitLab did not open the merge request, attempt %d: %s",
+                                 attempt + 1, exc)
                     if "does not exist" not in str(exc) or attempt == 5:
                         raise
                     time.sleep(2)
@@ -228,6 +237,7 @@ class GitLabPlatform(Platform):
         try:
             self._project(repo).mergerequests.get(number).notes.delete(comment_id)
         except gle.GitlabError as exc:
+            logger.debug("deleting comment %s failed: %s", comment_id, exc)
             if getattr(exc, "response_code", None) == 404:  # deleted by a concurrent job
                 return
             raise self._wrap(exc) from exc

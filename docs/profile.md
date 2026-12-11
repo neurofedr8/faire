@@ -12,6 +12,34 @@ faire validate dmp.json
 
 Full example: [`examples/madmp/single_site.json`](https://github.com/neurofedr8/faire/blob/main/examples/madmp/single_site.json).
 
+## Starting a plan
+
+A template repository can offer a questionnaire that writes a first plan:
+
+```
+faire bootstrap https://github.com/neurofedr8/faire-bids.git dmp.json
+```
+
+faire asks the questions in the terminal, writes `dmp.json` (never over an existing file),
+and checks it as `faire validate` does. An invalid plan is kept, to be corrected by hand.
+`--vcs-ref` selects the template version (default: its latest tag). `--data NAME=VALUE` and
+`--data-file answers.yml` answer questions in advance, and `--defaults` asks nothing.
+Afterwards the plan is yours to edit: bootstrap does not update it.
+
+**Offering a `dmp` kind** in a template repository: give its `kind` question the choice `dmp`,
+rendering a `dmp.json` (e.g. `_subdirectory: "{{ kind }}"` and `dmp/dmp.json.jinja`) and no
+answers file. The template sees `created`, the current time. It pins the datasets to itself:
+
+```
+{% set ref = _copier_answers._commit %}
+{% set hash = _copier_conf.vcs_ref_hash %}
+"repository": {{ _copier_answers._src_path|tojson }},
+"version": "{{ hash if hash.startswith(ref.split('-g')[-1]) else ref }}"
+```
+
+`version` is then the tag rendered, or the commit hash. Give bootstrap a URL: a local path is
+written into the plan as is, and its uncommitted changes are rendered but cannot be pinned.
+
 ## `dmp.faire`
 
 | Key | Required | Meaning |

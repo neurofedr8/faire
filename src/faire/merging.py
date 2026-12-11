@@ -8,6 +8,7 @@ where ``merge.<name>.driver`` is set, which :func:`drivers` does around faire's 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shlex
 import sys
@@ -16,6 +17,8 @@ from pathlib import Path
 
 from datalad.runner.exception import CommandError
 from datalad.support.gitrepo import GitRepo
+
+logger = logging.getLogger("faire.merging")
 
 KINDS = ("tsv", "json")
 # the side of a merge that is already established: "ours" or "theirs"; unset in hand merges
@@ -203,7 +206,8 @@ def _mark(repo: GitRepo, base: str, ours: str, theirs: str, texts: list[str]) ->
     try:
         repo.call_git(["merge-file", "-q", "-L", "ours", "-L", "base", "-L", "theirs",
                        ours, base, theirs])
-    except CommandError:
+    except CommandError as exc:
+        logger.debug("the lines of %s conflict: %s", ours, exc)
         return  # git wrote its markers
     # the lines merge cleanly but the content does not: mark it all, so it is not committed as is
     mine, other = (t if t.endswith("\n") else t + "\n" for t in texts[1:])

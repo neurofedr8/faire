@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import filecmp
 import importlib.util
+import logging
 import os
 import re
 import shutil
@@ -39,6 +40,8 @@ from faire.plan import sample_label
 from faire.platform import Platform
 from faire.project import dataset_plan, set_submodule_url
 from faire.state import TRAILER_PILOT
+
+logger = logging.getLogger("faire.indexing")
 
 HEURISTIC = ".faire/heuristic.py"
 BRANCH = "dev"
@@ -465,7 +468,8 @@ def _clone_existing(url: str, path: Path) -> Dataset | None:
     """A clone of the sample's repository left by an earlier run, when it has ``dev``."""
     try:
         sub = clone(source=url, path=str(path), result_renderer="disabled")
-    except Exception:
+    except Exception as exc:
+        logger.debug("no earlier clone of %s: %s", url, exc)
         return None
     if _rev(sub, f"refs/remotes/origin/{BRANCH}") is None:
         _remove(path)
@@ -491,7 +495,8 @@ def _setting(ds: Dataset, name: str, override: bool | None) -> bool:
 def _rev(ds: Dataset, name: str) -> str | None:
     try:
         return ds.repo.call_git(["rev-parse", "--verify", "-q", name], read_only=True).strip()
-    except CommandError:
+    except CommandError as exc:
+        logger.debug("no revision %s in %s: %s", name, ds.path, exc)
         return None
 
 
@@ -503,7 +508,8 @@ def _ancestor(ds: Dataset, a: str, b: str) -> bool:
     try:
         ds.repo.call_git(["merge-base", "--is-ancestor", a, b], read_only=True)
         return True
-    except CommandError:
+    except CommandError as exc:
+        logger.debug("%s is not shown to be an ancestor of %s: %s", a, b, exc)
         return False
 
 
@@ -561,7 +567,8 @@ def _same(source: Path, dest: Path) -> bool:
     try:
         found = Dataset(dest.parent).repo.call_annex(
             ["calckey", f"--backend={backend}", str(source)]).strip()
-    except Exception:
+    except Exception as exc:
+        logger.debug("cannot compare %s with key %s: %s", source, key, exc)
         return False
     return found == key
 
