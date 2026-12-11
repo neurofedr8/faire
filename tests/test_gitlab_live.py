@@ -39,7 +39,8 @@ PARENT = os.environ.get("FAIRE_TEST_GITLAB_GROUP", "faire_dev")
 REVIEWER_TOKEN = os.environ.get("FAIRE_TEST_GITLAB_REVIEWER_TOKEN")
 GIT_RUNNER = os.environ.get("FAIRE_TEST_GIT_RUNNER")
 DATA_RUNNER = os.environ.get("FAIRE_TEST_DATA_RUNNER")
-GIT_JOBS = {"update", "status", "merge", "use-as-pilot", "nothing"}  # and mark-missing-*
+GIT_JOBS = {"update", "status", "merge", "use-as-pilot", "nothing", "check-completeness"}
+# and mark-missing-*
 DATA_JOBS = {"sync-accepted", "release", "tag", "verify"}
 ROOT = Path(__file__).parents[1]
 
@@ -254,6 +255,22 @@ class Live:
         return {t.name for t in self.project(path).tags.list(get_all=True)}
 
 
+def push_branches(platform: GitLabPlatform, path: str, files: dict[str, str], branches: list[str],
+                  work: Path) -> None:
+    """Push a repository of ``files`` with one commit, as each of ``branches``."""
+    for name, text in files.items():
+        (work / name).write_text(text)
+    repo = platform.ensure_repository(path)
+    env = {**os.environ, "GIT_DIR": str(work / ".git"), "GIT_WORK_TREE": str(work)}
+    for args in (["init", "-q", "-b", branches[0]], ["add", "-A"],
+                 ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "roles"]):
+        subprocess.run(["git", *args], cwd=work, env=env, check=True)
+    with platform.git_auth():
+        for branch in branches:
+            subprocess.run(["git", "push", "-q", repo.url, f"HEAD:refs/heads/{branch}"],
+                           cwd=work, env={**env, **_auth_env()}, check=True)
+
+
 @pytest.fixture
 def live(tmp_path):
     parent = GitLabPlatform(URL, TOKEN, PARENT)
@@ -340,3 +357,26 @@ def test_session_reaches_a_release_tag(live, tmp_path_factory, templates_root):
         # jobs of every role ran: git (update, status, merge) and data (release, tag)
         assert {"update", "status", "merge"} <= found["git"], found["git"]
         assert {"release", "tag"} <= found["data"], found["data"]
+
+
+@pytest.mark.skipif(not (GIT_RUNNER and DATA_RUNNER), reason="no runner tags to check")
+def test_runner_roles_of_the_pipelines(live, tmp_path):
+    """The jobs faire adds itself take the tags of FAIRE_GIT_RUNNER and FAIRE_DATA_RUNNER, and
+    run on runners holding them: a plain repository, one pipeline per kind of branch."""
+    live, tmp = live
+    work = tmp / "roles"
+    work.mkdir()
+    session = "convert/subject-01_session-a"  # a settled session: completeness and merge
+    push_branches(live.platform, f"{live.sandbox}/roles",
+                  {".gitlab-ci.yml": CI, "README.md": "# roles\n"},
+                  ["base", "dev", session], work)
+    live.settle("roles")
+    project = live.project("roles")
+    # a scheduled storage check: its pipeline has only the verify job
+    project.pipelines.create({"ref": "dev", "variables": [{"key": "FAIRE_VERIFY",
+                                                           "value": "1"}]})
+    live.settle("roles")
+    found = live.placement()
+    assert not found["problems"], sorted(found["problems"])
+    assert {"update", "nothing", "check-completeness", "merge"} <= found["git"], found
+    assert {"verify"} <= found["data"], found
