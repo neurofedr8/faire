@@ -32,6 +32,6 @@
 - [A privileged job can reach its whole host] → docs: `sensitive-runner` on its own host.
 - [A protected `git-only-runner` would leave pipelines of unprotected branches stuck] → not protected.
 - [The cache job fills only the cache of its own host] → documented; other hosts download as without a cache.
-- [`api` scope may not allow creating runners] → task 1.1 checks it.
+- [`api` scope may not allow creating runners] → confirmed by task 1.1: the group Owner role and a token with the `create_runner` scope create a runner, and `manage_runner` resets its token.
 - [Editing a rendered file is lost on the next run] → change the answers instead.
 - [Docker socket and tokens give root on the host to whoever reads or controls them] → documented.

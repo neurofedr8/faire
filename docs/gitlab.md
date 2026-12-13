@@ -96,7 +96,7 @@ Two variables keep the jobs that need no data off the runners holding it. A temp
 
 | Variable | Tags the jobs |
 |---|---|
-| `FAIRE_GIT_RUNNER` | `update`, `status`, `merge`, `use-as-pilot`, `mark-missing-*` and the empty pipeline's `nothing` |
+| `FAIRE_GIT_RUNNER` | `update`, `status`, `check-completeness`, `merge`, `use-as-pilot`, `mark-missing-*` and the empty pipeline's `nothing` |
 | `FAIRE_DATA_RUNNER` | `sync-accepted`, `release`, `tag` and `verify` |
 
 Jobs of rules, checks and proposals take only their entry's `faire-runner`, and have no tag
@@ -235,6 +235,11 @@ access token, Owner, `api` scope) and optionally `FAIRE_TEST_GITLAB_GROUP` (defa
 `faire_dev`). It works in a new subgroup, pushes this working tree there for `FAIRE_SETUP` to
 install on `alpine:3`, and deletes the subgroup afterwards unless `FAIRE_TEST_KEEP` is set. A
 run takes about 30 minutes.
+
+With `FAIRE_TEST_GIT_RUNNER` and `FAIRE_TEST_DATA_RUNNER` (tags of online runners that can run
+the jobs) the subgroup also gets the variables of the same names, and every job of the run must
+carry the tag of its role and have run on a runner holding it. A shorter test of that, on a plain
+repository (about 10 minutes), runs with `-k roles`.
 
 When a new instrument is added to the ma-DMP, init creates its project and opens a merge request
 `faire/register-<stream>-<instance>` on every dataset derived from the stream.
