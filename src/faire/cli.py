@@ -143,12 +143,14 @@ def runners_cmd(repository, directory, vcs_ref, data, data_file, defaults, platf
     from faire.templates import TemplateError, render_kind
 
     answers = _answers(data, data_file)
+    # bad platform options fail now, not after the questions have been answered
+    platform = _platform(platform_kind, group, platform_url) if platform_kind != "none" else None
     with tempfile.TemporaryDirectory() as tmp:
         rendered = Path(tmp) / "out"
         try:
             render_kind(repository, "runners", rendered, directory, vcs_ref, answers, defaults)
             report = provision(rendered, directory,
-                               lambda: _platform(platform_kind, group, platform_url),
+                               lambda: platform,
                                reset_token=reset_token, dry_run=dry_run)
         except (TemplateError, RunnersError) as exc:
             raise click.ClickException(str(exc)) from exc
