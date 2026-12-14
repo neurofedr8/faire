@@ -55,6 +55,7 @@ class Rule:
     after: tuple[str, ...] = ()
     runner: str | None = None
     artifacts: Artifacts = Artifacts()
+    remotes: str | None = None  # FAIRE_ENABLE_REMOTES of its job
 
     @property
     def primary(self) -> bool:
@@ -73,6 +74,7 @@ class Check:
     config: tuple[str, ...] = ()  # paths that must exist for the check to apply
     artifacts: Artifacts = Artifacts()
     after: tuple[str, ...] = ()  # checks that must pass first, else this one does not run
+    remotes: str | None = None  # FAIRE_ENABLE_REMOTES of its job
 
 
 @dataclass(frozen=True)
@@ -93,12 +95,13 @@ def load(ds: Dataset) -> tuple[dict[str, Rule], dict[str, Check]]:
             checks[name] = Check(name, kind == "blocking", _all(props, "faire-stage"),
                                  _one(props, "faire-cmd", ""), _all(props, "faire-input"),
                                  _one(props, "faire-runner"), _all(props, "faire-config"),
-                                 _artifacts(name, props), _all(props, "faire-after"))
+                                 _artifacts(name, props), _all(props, "faire-after"),
+                                 _remotes(props))
         elif "faire-sourcedata" in props:
             rules[name] = Rule(name, _all(props, "faire-sourcedata"), _all(props, "faire-input"),
                                _all(props, "faire-output"), _one(props, "faire-cmd", ""),
                                _all(props, "faire-after"), _one(props, "faire-runner"),
-                               _artifacts(name, props))
+                               _artifacts(name, props), _remotes(props))
     for rule in rules.values():
         unknown = [a for a in rule.after if a not in rules]
         if unknown:
@@ -108,6 +111,12 @@ def load(ds: Dataset) -> tuple[dict[str, Rule], dict[str, Check]]:
         if unknown:
             raise RuleError(f"check {check.name}: faire-after names unknown checks {unknown}")
     return rules, checks
+
+
+def _remotes(props: dict) -> str | None:
+    """The special remotes the job of an entry enables (``faire-remotes``, names or patterns)."""
+    found = _all(props, "faire-remotes")
+    return " ".join(w for v in found for w in v.replace(",", " ").split()) if found else None
 
 
 def _artifacts(name: str, props: dict) -> Artifacts:

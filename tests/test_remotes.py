@@ -146,3 +146,65 @@ def test_publish_skips_a_store_not_reachable_here(dataset, tmp_path, caplog):
     clone_.save(message="new", result_renderer="disabled")
     with pytest.raises(tasks.TaskError, match="in no collection remote"):
         tasks.publish(clone_, "work")  # the content would be left in this clone only
+
+
+def _autoenable(ds, storage):
+    (config,) = (c for c in ds.repo.get_special_remotes().values() if c["name"] == storage)
+    return config["autoenable"]
+
+
+def test_stores_of_the_project_are_not_autoenabled(dataset, tmp_path):
+    """A store may be a path of some hosts only: clones must not try to enable it."""
+    url = f"ria+file://{tmp_path / 'store'}"
+    remotes.create(dataset, remotes.RemoteSpec("collection-a", url, "anything", "collection"),
+                   storage_only=True)
+    remotes.create(dataset, remotes.RemoteSpec("accepted-b", url, "anything", "accepted"),
+                   storage_only=False)
+    remotes.create(dataset, remotes.RemoteSpec("release-c", url, "anything", "release"),
+                   storage_only=True)
+    assert _autoenable(dataset, "collection-a") == "false"
+    assert _autoenable(dataset, "accepted-b-storage") == "false"
+    assert _autoenable(dataset, "release-c") == "true"  # for clones made anywhere
+    assert not remotes._autoenable(remotes.RemoteSpec("r", "ria+ssh://h/s", "x", "release"))
+
+
+@pytest.fixture
+def two_stores(dataset, tmp_path):
+    """A clone knowing two directory stores, enabled in neither. A directory remote's path is
+    not recorded in git-annex, so enabling either in a clone fails without ``directory=``."""
+    for name in ("collection-here", "collection-gone"):
+        (tmp_path / name).mkdir()
+        dataset.repo.call_annex(["initremote", name, "type=directory", "encryption=none",
+                                 f"directory={tmp_path / name}", "autoenable=false"])
+    clone_ = clone(source=dataset.path, path=str(tmp_path / "clone"), result_renderer="disabled")
+    (tmp_path / "collection-gone").rmdir()
+    # the path of a directory remote is not recorded in git-annex: enabling needs it
+    clone_.config.set("annex.directory-here", "x", scope="local")
+    return clone_
+
+
+def test_enable_wanted_lists(two_stores, monkeypatch, tmp_path):
+    ds = two_stores
+    monkeypatch.setenv(remotes.ENABLE_ENV, "")
+    assert remotes.enable_wanted(ds) == {}  # nothing listed, nothing enabled
+    assert ds.repo.get_remotes() == ["origin"]
+    monkeypatch.setenv(remotes.ENABLE_ENV, "collection-nothing-like-it other-*")
+    assert remotes.enable_wanted(ds) == {}  # a name the dataset lacks is no error
+    monkeypatch.setenv(remotes.ENABLE_ENV, "collection-gone")
+    with pytest.raises(remotes.RemoteError, match="collection-gone"):
+        remotes.enable_wanted(ds)
+    monkeypatch.delenv(remotes.ENABLE_ENV)
+    failed = remotes.enable_wanted(ds)  # unset: the project's stores, leniently
+    assert set(failed) == {"collection-gone", "collection-here"}
+
+
+def test_enable_wanted_enables_reachable_store(dataset, tmp_path, monkeypatch):
+    (tmp_path / "store").mkdir()
+    url = f"ria+file://{tmp_path / 'store'}"
+    remotes.create(dataset, remotes.RemoteSpec("collection-x", url, "anything", "collection"),
+                   storage_only=True)
+    clone_ = clone(source=dataset.path, path=str(tmp_path / "c"), result_renderer="disabled")
+    assert "collection-x" not in clone_.repo.get_remotes()  # not auto-enabled
+    monkeypatch.setenv(remotes.ENABLE_ENV, "collection-*")
+    assert remotes.enable_wanted(clone_) == {}
+    assert "collection-x" in clone_.repo.get_remotes()

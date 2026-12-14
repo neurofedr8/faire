@@ -7,6 +7,7 @@ from click.testing import CliRunner
 from datalad.api import Dataset, clone
 
 from conftest import make_env, reference_doc, write_doc
+from faire import remotes
 from faire import tasks as T
 from faire.branches import bump_source, start_session
 from faire.cli import main
@@ -339,3 +340,28 @@ def test_runner_variables_reach_plan(project, tmp_path, monkeypatch):
     monkeypatch.delenv("FAIRE_VERIFY")
     monkeypatch.setenv("FAIRE_GIT_RUNNER", "")
     assert not any("tags" in j for j in jobs().values() if isinstance(j, dict))
+
+
+def test_remotes_of_rendered_jobs():
+    jobs = yaml.safe_load(T.render_gitlab(T.Pipeline(
+        tasks=[T.Task("a:s", "a", "s", remotes="collection-sensitive-*"),
+               T.Task("b:s", "b", "s", remotes=""), T.Task("c:s", "c", "s")],
+        checks=[Check("v", True, ("collection",), "", remotes="collection-x"),
+                Check("w", True, ("collection",), "")])))
+    variable = {name: job["variables"][remotes.ENABLE_ENV]
+                for name, job in jobs.items() if isinstance(job, dict) and "variables" in job}
+    # an empty list is a choice (no store); no entry leaves the CI/CD variable of the group
+    assert variable == {"task-a-s": "collection-sensitive-*", "task-b-s": "",
+                        "check-v": "collection-x"}
+
+
+def test_entry_names_its_remotes(monkeypatch):
+    from faire import rules
+
+    monkeypatch.setattr(rules, "entries", lambda ds: {
+        "r": {"faire-sourcedata": ("src",), "faire-cmd": "x",
+              "faire-remotes": ("collection-a, collection-b", "accepted-*")},
+        "plain": {"faire-sourcedata": ("src",), "faire-cmd": "x"}})
+    found, _ = rules.load(None)
+    assert found["r"].remotes == "collection-a collection-b accepted-*"
+    assert found["plain"].remotes is None
