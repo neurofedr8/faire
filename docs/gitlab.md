@@ -275,6 +275,12 @@ curl --request POST --header "PRIVATE-TOKEN: $FAIRE_GITLAB_TOKEN" \
      "$GITLAB_URL/api/v4/projects/<id>/pipeline_schedules/<schedule id>/variables"
 ```
 
+Recent git-annex refuses to send files while a special remote that a clone enabled by itself
+is unverified. `faire cache` confirms the special remotes a collection declares without
+checking their configuration: collections are trusted and public, and faire only pushes with
+explicit `copy --to`. A compromised collection could retarget such a remote; pinning its
+expected configuration in the ma-DMP is future work.
+
 Files a tool fetches on its own at run time are neither cached nor available from a cache
 clone: list them as `faire-input` (e.g.
 `code/templateflow/tpl-MNI152NLin2009cAsym/*_T1w.nii.gz`), which also records them in the run

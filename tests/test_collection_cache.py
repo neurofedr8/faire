@@ -239,6 +239,20 @@ def test_fill_bump_and_nothing_new(env, tools, cached_tpl, tmp_path):
                           text=True).stdout.split() == tags
 
 
+def test_fill_after_an_interrupted_fill(env, tools, cached_tpl, tmp_path, monkeypatch):
+    from faire.cache import fill
+
+    store = tmp_path / "store"
+    monkeypatch.setenv(CACHE_ENV, f"ria+file://{store}")
+    fill(study(env, tools, cached_tpl))
+    entry = next(p for p in store.glob("*/*") if (p / "annex").is_dir())
+    # a fill that stopped before pushing the git-annex branch
+    subprocess.run(["git", "-C", str(entry), "branch", "-D", "git-annex"], check=True)
+    assert fill(study(env, tools, cached_tpl)) == [f"{tools} v1: 2 of 2 files added"]
+    assert subprocess.run(["git", "-C", str(entry), "rev-parse", "-q", "--verify", "git-annex"],
+                          capture_output=True).returncode == 0
+
+
 def test_fill_shared_by_studies(env, tools, cached_tpl, tmp_path, monkeypatch):
     from faire.cache import fill
 

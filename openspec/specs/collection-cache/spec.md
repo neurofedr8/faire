@@ -48,4 +48,13 @@ When the site sets `FAIRE_CACHE_RUNNER`, the superdataset's `dev` pipeline SHALL
 
 #### Scenario: No cache runner
 - **WHEN** `FAIRE_CACHE_RUNNER` is not set
-- **THEN** no `cache` job is planned
+- **THEN** no `collection-cache` job is planned
+
+### Requirement: Remotes of a collection
+`faire cache` SHALL confirm to git-annex as safe the special remotes a collection declares, so that it can send files to the store. It SHALL confirm the store's own storage remote only if its configuration points to the store the runner mounts.
+
+#### Scenario: Collection with an autoenabled special remote
+- **WHEN** a collection declares an autoenabled special remote and `faire cache` runs
+- **THEN** the files are added to the store, and the declared remote is confirmed without comparison
+
+Future work: pin the expected configuration of each collection remote in the ma-DMP and compare it before confirming, so that a compromised collection cannot retarget a remote at private storage.

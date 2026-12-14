@@ -11,6 +11,7 @@ from __future__ import annotations
 import glob
 import os
 import re
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -83,13 +84,39 @@ def _verify(repo, url: str) -> None:
     repo.call_annex(["verifyremote", STORAGE, "--safe", match.group(1)])
 
 
+def _trust_collection_remotes(repo) -> None:
+    """Confirm as safe the special remotes the collection declares (e.g. ``ach-public``).
+
+    Recent git-annex refuses to send content anywhere while an autoenabled special remote is
+    unverified. Collections are trusted and hold public content only (private data lives in
+    other repositories), and faire pushes with explicit ``copy --to``, never ``sync --content``,
+    so this runner's store cannot be used to exfiltrate. Future work: pin the expected
+    configuration of each remote in the ma-DMP and compare, as for ``STORAGE``.
+    """
+    enabled = set(repo.get_remotes())
+    for remote in repo.get_special_remotes().values():
+        name = remote.get("name")
+        if name in enabled and name != STORAGE:
+            found = re.search(r"--safe (\S+)", repo.call_annex(["verifyremote", name]))
+            if found:
+                repo.call_annex(["verifyremote", name, "--safe", found.group(1)])
+
+
+def _has_annex_branch(entry: Path) -> bool:
+    return subprocess.run(["git", "-C", str(entry), "rev-parse", "-q", "--verify",
+                           "refs/heads/git-annex"], capture_output=True).returncode == 0
+
+
 def _fill_one(col_url: str, revisions: dict[str, set[str]], url: str, path: Path) -> list[str]:
     work = clone(source=col_url, path=str(path), result_renderer="disabled")
     if not work.id:
         raise ContainerError(f"collection {col_url} is not a DataLad dataset")
     repo = work.repo
+    _trust_collection_remotes(repo)
     entry = store_entry(store_path(url), work.id)
-    if entry.is_dir():  # filled before, by this study or another: reuse its storage remote
+    # filled before, by this study or another: reuse its storage remote. An entry without a
+    # git-annex branch is what a fill that stopped early leaves (that branch is pushed last).
+    if entry.is_dir() and _has_annex_branch(entry):
         repo.call_git(["remote", "add", SIBLING, str(entry)])
         repo.call_git(["fetch", "-q", SIBLING, f"+git-annex:refs/remotes/{SIBLING}/git-annex"])
         repo.call_annex(["merge"])
@@ -97,6 +124,7 @@ def _fill_one(col_url: str, revisions: dict[str, set[str]], url: str, path: Path
         _verify(repo, url)
     else:
         work.create_sibling_ria(url, name=SIBLING, new_store_ok=True,
+                                existing="reconfigure" if entry.is_dir() else "error",
                                 result_renderer="disabled")
     # every branch and tag of the collection; never forced, so the store keeps its history.
     # The git-annex branch is pushed last, merged with the store's.
