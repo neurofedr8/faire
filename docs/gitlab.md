@@ -103,6 +103,10 @@ server URLs to the job token, so subdatasets and pushes authenticate with
 `.gitlab-ci.yml` and the rendered child pipelines share these steps
 (`faire.tasks.BEFORE_SCRIPT`).
 
+Runner containers have no git identity, which `git annex init` and every commit need: in a CI
+job faire commits as `faire <faire@<server host>>`, through the environment of its own git
+processes, unless git is configured with a `user.name` and `user.email`.
+
 Pushes that must not start work skip CI: init's pushes (except those bringing the ma-DMP to
 the superdataset's `dev`, whose pipeline fills the collection cache), task pushes within a wave, `update`'s
 pushes to `base`, `dev` and `pilot`, tags, and pushes to release repositories on the same

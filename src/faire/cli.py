@@ -37,6 +37,27 @@ def main(ctx, verbose: int) -> None:
         from faire.platform import credentials
 
         ctx.with_resource(credentials.git_auth(url, token))
+    if os.environ.get("GITLAB_CI") or os.environ.get("GITHUB_ACTIONS"):
+        _ci_identity()
+
+
+def _ci_identity() -> None:
+    """Give git an identity in a CI job when it has none: ``git annex init`` and every commit
+    faire makes need one, and runner containers have none. Only the environment of this process
+    and of the git processes it starts is set, so nothing is written to disk and an identity
+    configured by the site wins."""
+    import os
+    import subprocess
+    from urllib.parse import urlsplit
+
+    host = urlsplit(os.environ.get("CI_SERVER_URL", "")).hostname or "localhost"
+    for setting, value in (("NAME", "faire"), ("EMAIL", f"faire@{host}")):
+        found = subprocess.run(["git", "config", "--get", f"user.{setting.lower()}"],
+                               capture_output=True, check=False)
+        if found.returncode == 0 and found.stdout.strip():
+            continue
+        for role in ("AUTHOR", "COMMITTER"):
+            os.environ.setdefault(f"GIT_{role}_{setting}", value)
 
 
 @main.command("validate")
