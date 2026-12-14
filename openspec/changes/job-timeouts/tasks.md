@@ -9,7 +9,7 @@
 
 ## 2. faire-bids (separate repository)
 
-- [ ] 2.1 Set `maximum_timeout` on `preproc-runner`; verify its template tests
+- [x] 2.1 Set `maximum_timeout` on `preproc-runner`; verify its template tests
 
 ## 3. Integration
 
