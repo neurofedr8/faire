@@ -11,6 +11,7 @@ from __future__ import annotations
 import glob
 import os
 import re
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -101,6 +102,11 @@ def _trust_collection_remotes(repo) -> None:
                 repo.call_annex(["verifyremote", name, "--safe", found.group(1)])
 
 
+def _has_annex_branch(entry: Path) -> bool:
+    return subprocess.run(["git", "-C", str(entry), "rev-parse", "-q", "--verify",
+                           "refs/heads/git-annex"], capture_output=True).returncode == 0
+
+
 def _fill_one(col_url: str, revisions: dict[str, set[str]], url: str, path: Path) -> list[str]:
     work = clone(source=col_url, path=str(path), result_renderer="disabled")
     if not work.id:
@@ -108,7 +114,9 @@ def _fill_one(col_url: str, revisions: dict[str, set[str]], url: str, path: Path
     repo = work.repo
     _trust_collection_remotes(repo)
     entry = store_entry(store_path(url), work.id)
-    if entry.is_dir():  # filled before, by this study or another: reuse its storage remote
+    # filled before, by this study or another: reuse its storage remote. An entry without a
+    # git-annex branch is what a fill that stopped early leaves (that branch is pushed last).
+    if entry.is_dir() and _has_annex_branch(entry):
         repo.call_git(["remote", "add", SIBLING, str(entry)])
         repo.call_git(["fetch", "-q", SIBLING, f"+git-annex:refs/remotes/{SIBLING}/git-annex"])
         repo.call_annex(["merge"])
@@ -116,6 +124,7 @@ def _fill_one(col_url: str, revisions: dict[str, set[str]], url: str, path: Path
         _verify(repo, url)
     else:
         work.create_sibling_ria(url, name=SIBLING, new_store_ok=True,
+                                existing="reconfigure" if entry.is_dir() else "error",
                                 result_renderer="disabled")
     # every branch and tag of the collection; never forced, so the store keeps its history.
     # The git-annex branch is pushed last, merged with the store's.
