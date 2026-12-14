@@ -29,6 +29,22 @@ helper.
 directory clones what exists and reports only real differences. Use `--dry-run` to see what a
 run would do.
 
+## Token permissions
+
+The commands that run outside the pipelines take a GitLab token, as `FAIRE_GITLAB_TOKEN`. A
+group access token on the root group works for each; the role and scopes each needs:
+
+| Command | Role on the group | Scopes | Used for |
+|---|---|---|---|
+| `faire init` | Maintainer | `api` | creating subgroups and projects, settings, pushing |
+| `faire runners` | Owner | `create_runner`, plus `manage_runner` with `--reset-token` | creating runners and resetting their tokens |
+| `faire index` | Developer or more, as allowed to push to `dev` | `write_repository`; `api` too with `--subdataset` | pushing the instance; creating `<instance>-samples/<sample>` repositories |
+
+`faire index` runs on receiving hosts, so give it a token of its own,
+rather than the Owner token of `faire runners`. The `index` row is read from the
+code and not yet checked against a GitLab instance. Without `FAIRE_GITLAB_TOKEN`, `index`
+falls back to git's own credentials, for pushing only.
+
 ## What init configures on each project
 
 - Default branch `base` for standard and derived datasets, `dev` for streams and the
