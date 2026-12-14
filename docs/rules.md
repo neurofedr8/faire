@@ -16,6 +16,7 @@ datalad-container configuration (`image`, `cmdexec`).
     faire-cmd = copy sub-{subject}/ses-{session}/anat {inputs}
     faire-after = unwarp                            ; optional, multi-valued
     faire-runner = gpu                              ; optional runner tag
+    faire-remotes = collection-sensitive-*          ; optional, special remotes the job enables
 ```
 
 | Key | Meaning |
@@ -26,6 +27,7 @@ datalad-container configuration (`image`, `cmdexec`).
 | `faire-cmd` | Arguments substituted for `{cmd}` in `cmdexec`. May use DataLad's `{inputs}` and `{outputs}`. |
 | `faire-after` | Rules this one runs after when both are planned. Changes made by later rules never make an earlier rule due again. |
 | `faire-runner` | Runner tag of the CI job running this rule. |
+| `faire-remotes` | Special remotes, as names or patterns separated by spaces or commas, that the CI job enables (its `FAIRE_ENABLE_REMOTES`, see [GitLab](gitlab.md#ci-variables-and-jobs)). Checks take it too. Unset, the job keeps the CI/CD variable of the same name. |
 
 Patterns and commands use `{entity}` placeholders, filled from the session's sample (the entity
 names of the ma-DMP), and glob wildcards: `*` within a path segment, `**` across segments.

@@ -63,6 +63,7 @@ class Task:
     sample: str
     after: tuple[str, ...] = ()
     runner: str | None = None
+    remotes: str | None = None
 
 
 def active_branch(ds: Dataset) -> str:
@@ -107,7 +108,7 @@ def plan(ds: Dataset, branch: str | None = None) -> list[Task]:
             rule = rules[name]
             tasks.append(Task(f"{name}:{label}", name, label,
                               tuple(f"{a}:{label}" for a in rule.after if a in planned),
-                              rule.runner))
+                              rule.runner, rule.remotes))
         done |= set(ready)
     return tasks
 
@@ -125,6 +126,15 @@ def levels(tasks: list[Task]) -> list[list[Task]]:
 # -- run -----------------------------------------------------------------------------------
 
 
+def enable_remotes(ds: Dataset) -> dict[str, str]:
+    """Enable the special remotes this job wants (``FAIRE_ENABLE_REMOTES``) in ``ds``; the
+    subdatasets get theirs as they are installed."""
+    try:
+        return remotes.enable_wanted(ds)
+    except remotes.RemoteError as exc:
+        raise TaskError(str(exc)) from exc
+
+
 def run_task(ds: Dataset, task_id: str, push: bool = True) -> str:
     """Run one task if it is still due; return ``ran``, ``up-to-date`` or ``no-inputs``."""
     name, _, label = task_id.partition(":")
@@ -133,6 +143,7 @@ def run_task(ds: Dataset, task_id: str, push: bool = True) -> str:
         raise TaskError(f"no rule {name!r} in this dataset")
     rule = rules[name]
     branch = active_branch(ds)
+    enable_remotes(ds)
     checkout_sources(ds)
     entities = parse_label(label)
     install_cached(ds, _needs(ds, name, rule.inputs, entities))
@@ -211,20 +222,14 @@ def publish(ds: Dataset, branch: str, ci: bool = False) -> None:
     collection remote: the platform holds no content, so it would be lost with this clone.
     The push starts a pipeline only with ``ci`` (the end of a wave)."""
     remotes.verify_all(ds)
+    for name, reason in enable_remotes(ds).items():
+        # reachable from some runners only: content wanted there is caught by the check below,
+        # unless another collection remote holds it
+        logger.warning("%s cannot be enabled here, so nothing is sent to it: %s", name, reason)
     collection = []
-    for name in sorted(remotes.special_names(ds) | set(ds.repo.get_remotes())):
+    for name in sorted(ds.repo.get_remotes()):
         if not name.startswith(COLLECTION_PREFIX):
             continue
-        if name not in ds.repo.get_remotes():
-            try:
-                ds.repo.enable_remote(name)
-            except CommandError as exc:
-                # a store may be reachable from some runners only: content wanted there is
-                # caught by the check below, unless another collection remote holds it
-                logger.warning("%s cannot be enabled here, so nothing is sent to it: %s",
-                               name, str(exc).rsplit("[err:", 1)[-1].strip(" ]'\n"))
-                continue
-            remotes.verify(ds, name)
         url = ds.config.get(f"remote.{name}.url") or ""
         hf = remotes.kind(url) == "hf"
         if hf:
@@ -356,6 +361,7 @@ def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | N
                waived: tuple[str, ...] = ()) -> list[CheckResult]:
     """Run the checks of ``stage`` that apply; a check must leave the worktree unchanged."""
     _, checks = load(ds)
+    enable_remotes(ds)
     checkout_sources(ds)
     selected = [c for c in checks.values() if stage in c.stages and (only in (None, c.name))]
     if only and not selected:
@@ -507,6 +513,12 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
         return rendered(jobs=[("verify", "faire verify")],
                         job_runners=tagged(data_runner, "verify"), artifacts={
             "verify": Artifacts(("faire-verify.json",), "always")})
+    if os.environ.get("FAIRE_CACHE") and branch == "dev":
+        # a schedule refilling the collection cache; without a cache runner it does nothing
+        # (the pipeline of a push to dev would sync, which no schedule asked for)
+        if superdataset and cache_runner:
+            return rendered(jobs=[("collection-cache", "faire cache")], job_runners={"collection-cache": cache_runner})
+        return rendered()
     if superdataset and branch.startswith("rel/"):
         return rendered(jobs=[("release", "faire release")],
                         job_runners=tagged(data_runner, "release"))
@@ -521,8 +533,8 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
         jobs = [("sync-accepted", "faire sync --stage accepted")] if sync else []
         runners = tagged(data_runner, "sync-accepted") if sync else {}
         if superdataset and cache_runner:
-            jobs.append(("cache", "faire cache"))
-            runners["cache"] = cache_runner
+            jobs.append(("collection-cache", "faire cache"))
+            runners["collection-cache"] = cache_runner
         return rendered(jobs=jobs, job_runners=runners, downstream=downstream)
     if branch == "pilot":
         found = proposals(ds)
@@ -597,6 +609,8 @@ def render_gitlab(p: Pipeline) -> str:
                      "needs": [_job("task-", a) for a in t.after]}
         if t.runner:
             job["tags"] = [t.runner]
+        if t.remotes is not None:
+            job["variables"] = {remotes.ENABLE_ENV: t.remotes}
         jobs[_job("task-", t.id)] = job
     if p.tasks:
         jobs["status"] = {"stage": "status", "script": ["faire status --next-wave"],
@@ -607,6 +621,8 @@ def render_gitlab(p: Pipeline) -> str:
         job = {"stage": "checks", "script": [f"faire test --stage {p.stage} --check '{c.name}'"],
                "needs": [_job("check-", a) for a in c.after if a in planned],
                "allow_failure": not c.blocking}
+        if c.remotes is not None:
+            job["variables"] = {remotes.ENABLE_ENV: c.remotes}
         if c.runner:
             job["tags"] = [c.runner]
         elif c.name == COMPLETENESS and p.git_runner:  # faire's own check: reads git only

@@ -15,6 +15,7 @@ from pathlib import Path
 from datalad.api import Dataset
 from datalad.runner.exception import CommandError
 
+from faire import remotes
 from faire.rules import Rule, expand, later
 
 logger = logging.getLogger("faire.state")
@@ -185,9 +186,12 @@ def ensure_subdatasets(ds: Dataset, patterns: list[str], commit: str = "HEAD") -
         rests = reach(patterns, path) if kind == "commit" else []
         if not rests:
             continue
-        if not (Path(ds.path) / path / ".git").exists():
+        installed = (Path(ds.path) / path / ".git").exists()
+        if not installed:
             ds.get(path, get_data=False, result_renderer="disabled")
         sub = Dataset(Path(ds.path) / path)
+        if not installed:
+            remotes.enable_wanted(sub)  # the stores this job reaches, before it needs content
         if _subtree(sub, oid) is not None:
             ensure_subdatasets(sub, rests, oid)
 

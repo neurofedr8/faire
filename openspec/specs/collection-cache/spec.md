@@ -44,7 +44,7 @@ When the site sets `FAIRE_CACHE_RUNNER`, the superdataset's `dev` pipeline SHALL
 
 #### Scenario: ma-DMP updated
 - **WHEN** init pushes a changed ma-DMP to the superdataset of a site with a cache runner
-- **THEN** a `cache` job runs on that runner
+- **THEN** a `collection-cache` job runs on that runner
 
 #### Scenario: No cache runner
 - **WHEN** `FAIRE_CACHE_RUNNER` is not set

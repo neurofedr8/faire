@@ -91,9 +91,10 @@ Set on the root group:
 | `FAIRE_GITLAB_TOKEN` | masked; faire pushes, opens merge requests and starts pipelines with it (the job token can do none of these across projects) |
 | `FAIRE_IMAGE` | image running every job, whose entrypoint faire resets (`entrypoint: [""]`, so the `faire` entrypoint of faire's own image does not run `faire sh`): one with faire, DataLad, datalad-container, datalad-next (its `git-annex-remote-archivist` on the `PATH`, for archived samples) and git-annex, or a stock image plus `FAIRE_SETUP` |
 | `FAIRE_ANNEX_ALLOWED_IPS` | optional; exact IP addresses separated by spaces (no ranges) that git-annex may reach although they are private, such as an internal S3 server: it sets `annex.security.allowed-ip-addresses` for the job. Without it git-annex refuses them with `does not allow accessing address` |
+| `FAIRE_ENABLE_REMOTES` | optional: the special remotes of the dataset and its subdatasets that a job enables, as names or patterns separated by spaces (`collection-sensitive-*`). The RIA stores of the collection and accepted stages are created with `autoenable=false` (so a clone on a host that does not reach one does not fail, nor wait for an ssh password), and a job enables the ones it lists, failing when a listed one cannot be enabled. A listed name a dataset lacks is ignored. Unset, a job tries `collection-*` and `accepted-*` and leaves the unreachable ones alone; empty, it enables none. A release store keeps `autoenable=true` for clones made anywhere, unless it is an `ria+ssh` one. A rule or check overrides it for its job with `faire-remotes` ([rules](rules.md)). Datasets created before this keep `autoenable=true` until `git annex enableremote <name> autoenable=false` |
 | `FAIRE_SETUP` | optional shell commands run first in every job, e.g. installing faire on `alpine:3` |
 | `FAIRE_ARTIFACTS_EXPIRE` | optional: how long report artifacts are kept (`expire_in`, default `30 days`) |
-| `FAIRE_CACHE_RUNNER` | optional: tag of the runner filling the local collection cache (see below); without it no `cache` job runs |
+| `FAIRE_CACHE_RUNNER` | optional: tag of the runner filling the local collection cache (see below); without it no `collection-cache` job runs |
 | `FAIRE_GIT_RUNNER` | optional: tag of faire's jobs needing no annexed content (see Runners); unset or empty leaves them untagged |
 | `FAIRE_DATA_RUNNER` | optional: tag of faire's jobs moving or checking annexed content; unset or empty leaves them untagged |
 
@@ -243,7 +244,7 @@ Regular runners mount the store read-only and name it in their environment
     volumes = ["/data/faire-cache:/data/faire-cache:ro"]
 ```
 
-The store is filled by the `cache` job (`faire cache`) of the superdataset's `dev` pipeline,
+The store is filled by the `collection-cache` job (`faire cache`) of the superdataset's `dev` pipeline,
 which runs whenever init brings a new ma-DMP there. It renders every dataset's template at the
 version the ma-DMP pins, mirrors each collection's branches and tags into the store and adds
 the files the container entries use inside collections: images, and `faire-input` paths
@@ -257,6 +258,21 @@ variable `FAIRE_CACHE_RUNNER`; `limit = 1` keeps two studies from filling it at 
   environment = ["FAIRE_COLLECTION_CACHE=ria+file:///data/faire-cache"]
   [runners.docker]
     volumes = ["/data/faire-cache:/data/faire-cache"]
+```
+
+To refill it regularly (a store lost or emptied, a collection updated by a new ma-DMP on
+another study), create a pipeline schedule on `dev` of the superdataset (CI/CD > Schedules)
+with the variable `FAIRE_CACHE=1`: such a pipeline runs only the `collection-cache` job, on the
+`FAIRE_CACHE_RUNNER`, and nothing without one. A schedule is a project setting, which no
+`.gitlab-ci.yml` can create:
+
+```sh
+curl --request POST --header "PRIVATE-TOKEN: $FAIRE_GITLAB_TOKEN" \
+     --data-urlencode "description=faire cache" --data "ref=dev" \
+     --data-urlencode "cron=0 3 * * 0" "$GITLAB_URL/api/v4/projects/<id>/pipeline_schedules"
+curl --request POST --header "PRIVATE-TOKEN: $FAIRE_GITLAB_TOKEN" \
+     --data "key=FAIRE_CACHE" --data "value=1" \
+     "$GITLAB_URL/api/v4/projects/<id>/pipeline_schedules/<schedule id>/variables"
 ```
 
 Files a tool fetches on its own at run time are neither cached nor available from a cache

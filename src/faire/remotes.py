@@ -18,10 +18,12 @@ How a remote is created follows from the URL:
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import logging
 import os
 import re
+from contextlib import contextmanager
 from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
@@ -29,6 +31,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from datalad.api import Dataset
+from datalad.runner.exception import CommandError
 
 from faire import lfsmirror
 from faire.plan import (
@@ -41,6 +44,10 @@ from faire.plan import (
 
 logger = logging.getLogger("faire.remotes")
 
+# the special remotes a job enables (names or patterns, space separated); see enable_wanted
+ENABLE_ENV = "FAIRE_ENABLE_REMOTES"
+# what is tried, leniently, when the variable is not set
+ENABLE_DEFAULT = ("collection-*", "accepted-*")
 # the git-annex group of the remotes serving files from archives (datalad-next's archivist)
 ARCHIVE_GROUP = "faire-archive"
 # remote kinds giving each dataset its own location from the instance's URL
@@ -196,6 +203,67 @@ def _git_only(ds: Dataset, name: str) -> bool:
     return ds.config.get(f"remote.{name}.annex-ignore") == "true"
 
 
+def _autoenable(spec: RemoteSpec) -> bool:
+    """Whether clones enable the RIA store of ``spec`` by themselves. Stores of the project are
+    not enabled by clones, which may not reach them (a path of some hosts, an ssh host asking
+    for a password): the jobs that need them list them in ``FAIRE_ENABLE_REMOTES``. A release
+    is for clones made anywhere, unless its store is reached over ssh."""
+    return spec.stage == "release" and not spec.url.startswith("ria+ssh:")
+
+
+def wanted_remotes() -> tuple[tuple[str, ...], bool]:
+    """The remote names or patterns to enable here, and whether failing to is an error: it is
+    when ``FAIRE_ENABLE_REMOTES`` lists them. Unset, the stores of the project are tried and
+    the unreachable ones left alone."""
+    value = os.environ.get(ENABLE_ENV)
+    if value is None:
+        return ENABLE_DEFAULT, False
+    return tuple(value.replace(",", " ").split()), True
+
+
+@contextmanager
+def _no_prompt():
+    """Fail at once, instead of asking, when a host or its credentials are not there."""
+    changes = {"GIT_TERMINAL_PROMPT": "0"}
+    if "GIT_SSH_COMMAND" not in os.environ and "GIT_SSH" not in os.environ:
+        changes["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=20"
+    saved = {k: os.environ.get(k) for k in changes}
+    os.environ.update(changes)
+    try:
+        yield
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def enable_wanted(ds: Dataset) -> dict[str, str]:
+    """Enable the special remotes of ``ds`` that this job wants (``wanted_remotes``), when it
+    has them and they are not enabled yet. Returns the reason for each one that cannot be
+    enabled here; raises :class:`RemoteError` for those listed in ``FAIRE_ENABLE_REMOTES``."""
+    patterns, strict = wanted_remotes()
+    names = [n for n in sorted(special_names(ds))
+             if n and n not in ds.repo.get_remotes()
+             and any(fnmatch.fnmatchcase(n, pat) for pat in patterns)]
+    failed = {}
+    with _no_prompt():
+        for name in names:
+            try:
+                ds.repo.enable_remote(name)
+            except CommandError as exc:
+                failed[name] = str(exc).rsplit("[err:", 1)[-1].strip(" ]'\n")
+                logger.debug("%s cannot be enabled in %s: %s", name, ds.path, failed[name])
+                continue
+            verify(ds, name)
+    if failed and strict:
+        raise RemoteError(
+            "cannot enable the remotes of FAIRE_ENABLE_REMOTES in {}: {}".format(
+                ds.path, "; ".join(f"{n}: {r}" for n, r in failed.items())))
+    return failed
+
+
 def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=None,
            alias: str | None = None) -> None:
     """Create (or enable) the remote if missing and set its wanted expression.
@@ -220,6 +288,9 @@ def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=No
                     storage_sibling="only" if storage_only else True, alias=alias,
                     result_renderer="disabled",
                 )
+                if not _autoenable(spec):
+                    storage = spec.name if storage_only else f"{spec.name}-storage"
+                    ds.repo.call_annex(["enableremote", storage, "autoenable=false"])
             elif k == "plain":
                 ds.create_sibling(plain_target(spec.url), name=spec.name,
                                   existing="reconfigure", result_renderer="disabled")
