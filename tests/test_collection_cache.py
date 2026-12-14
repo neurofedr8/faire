@@ -284,11 +284,11 @@ def test_cache_job_planned_on_superdataset_dev():
     from faire import tasks as T
 
     pipe = T.pipeline(None, "dev", superdataset=True, cache_runner="cache-rw")
-    assert ("cache", "faire cache") in pipe.jobs
+    assert ("collection-cache", "faire cache") in pipe.jobs
     rendered = yaml.safe_load(T.render_gitlab(pipe))
-    assert rendered["cache"]["script"] == ["faire cache"]
-    assert rendered["cache"]["tags"] == ["cache-rw"]
-    # no cache runner, or another dataset: no cache job
+    assert rendered["collection-cache"]["script"] == ["faire cache"]
+    assert rendered["collection-cache"]["tags"] == ["cache-rw"]
+    # no cache runner, or another dataset: no collection-cache job
     assert T.pipeline(None, "dev", superdataset=True).jobs == []
     assert T.pipeline(None, "dev", cache_runner="cache-rw").jobs == []
 
@@ -298,8 +298,8 @@ def test_scheduled_cache_fill_runs_only_the_cache_job(monkeypatch):
 
     monkeypatch.setenv("FAIRE_CACHE", "1")
     pipe = T.pipeline(None, "dev", superdataset=True, sync=True, cache_runner="cache-rw")
-    assert pipe.jobs == [("cache", "faire cache")]  # not the sync of a push to dev
-    assert pipe.job_runners == {"cache": "cache-rw"}
+    assert pipe.jobs == [("collection-cache", "faire cache")]  # not the sync of a push to dev
+    assert pipe.job_runners == {"collection-cache": "cache-rw"}
     # nothing without a cache runner, nor on a dataset that is not the superdataset
     assert T.pipeline(None, "dev", superdataset=True, sync=True).jobs == []
     assert T.pipeline(None, "dev", sync=True, cache_runner="cache-rw").jobs == []

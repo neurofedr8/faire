@@ -517,7 +517,7 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
         # a schedule refilling the collection cache; without a cache runner it does nothing
         # (the pipeline of a push to dev would sync, which no schedule asked for)
         if superdataset and cache_runner:
-            return rendered(jobs=[("cache", "faire cache")], job_runners={"cache": cache_runner})
+            return rendered(jobs=[("collection-cache", "faire cache")], job_runners={"collection-cache": cache_runner})
         return rendered()
     if superdataset and branch.startswith("rel/"):
         return rendered(jobs=[("release", "faire release")],
@@ -533,8 +533,8 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
         jobs = [("sync-accepted", "faire sync --stage accepted")] if sync else []
         runners = tagged(data_runner, "sync-accepted") if sync else {}
         if superdataset and cache_runner:
-            jobs.append(("cache", "faire cache"))
-            runners["cache"] = cache_runner
+            jobs.append(("collection-cache", "faire cache"))
+            runners["collection-cache"] = cache_runner
         return rendered(jobs=jobs, job_runners=runners, downstream=downstream)
     if branch == "pilot":
         found = proposals(ds)

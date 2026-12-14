@@ -2,7 +2,7 @@
 
 ## Context
 
-`pipeline()` already tags the `cache` job from `FAIRE_CACHE_RUNNER`. Variables of a template's `.gitlab-ci.yml` reach `faire plan`, and group variables override them. `faire init` renders a dataset once; a later run only reports differences with the plan.
+`pipeline()` already tags the `collection-cache` job from `FAIRE_CACHE_RUNNER`. Variables of a template's `.gitlab-ci.yml` reach `faire plan`, and group variables override them. `faire init` renders a dataset once; a later run only reports differences with the plan.
 
 ## Goals / Non-Goals
 
