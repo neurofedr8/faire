@@ -260,6 +260,21 @@ variable `FAIRE_CACHE_RUNNER`; `limit = 1` keeps two studies from filling it at 
     volumes = ["/data/faire-cache:/data/faire-cache"]
 ```
 
+To refill it regularly (a store lost or emptied, a collection updated by a new ma-DMP on
+another study), create a pipeline schedule on `dev` of the superdataset (CI/CD > Schedules)
+with the variable `FAIRE_CACHE=1`: such a pipeline runs only the `cache` job, on the
+`FAIRE_CACHE_RUNNER`, and nothing without one. A schedule is a project setting, which no
+`.gitlab-ci.yml` can create:
+
+```sh
+curl --request POST --header "PRIVATE-TOKEN: $FAIRE_GITLAB_TOKEN" \
+     --data-urlencode "description=faire cache" --data "ref=dev" \
+     --data-urlencode "cron=0 3 * * 0" "$GITLAB_URL/api/v4/projects/<id>/pipeline_schedules"
+curl --request POST --header "PRIVATE-TOKEN: $FAIRE_GITLAB_TOKEN" \
+     --data "key=FAIRE_CACHE" --data "value=1" \
+     "$GITLAB_URL/api/v4/projects/<id>/pipeline_schedules/<schedule id>/variables"
+```
+
 Files a tool fetches on its own at run time are neither cached nor available from a cache
 clone: list them as `faire-input` (e.g.
 `code/templateflow/tpl-MNI152NLin2009cAsym/*_T1w.nii.gz`), which also records them in the run

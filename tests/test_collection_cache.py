@@ -291,3 +291,18 @@ def test_cache_job_planned_on_superdataset_dev():
     # no cache runner, or another dataset: no cache job
     assert T.pipeline(None, "dev", superdataset=True).jobs == []
     assert T.pipeline(None, "dev", cache_runner="cache-rw").jobs == []
+
+
+def test_scheduled_cache_fill_runs_only_the_cache_job(monkeypatch):
+    from faire import tasks as T
+
+    monkeypatch.setenv("FAIRE_CACHE", "1")
+    pipe = T.pipeline(None, "dev", superdataset=True, sync=True, cache_runner="cache-rw")
+    assert pipe.jobs == [("cache", "faire cache")]  # not the sync of a push to dev
+    assert pipe.job_runners == {"cache": "cache-rw"}
+    # nothing without a cache runner, nor on a dataset that is not the superdataset
+    assert T.pipeline(None, "dev", superdataset=True, sync=True).jobs == []
+    assert T.pipeline(None, "dev", sync=True, cache_runner="cache-rw").jobs == []
+    monkeypatch.delenv("FAIRE_CACHE")
+    assert ("sync-accepted", "faire sync --stage accepted") in T.pipeline(
+        None, "dev", superdataset=True, sync=True, cache_runner="cache-rw").jobs

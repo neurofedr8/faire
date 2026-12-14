@@ -513,6 +513,12 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
         return rendered(jobs=[("verify", "faire verify")],
                         job_runners=tagged(data_runner, "verify"), artifacts={
             "verify": Artifacts(("faire-verify.json",), "always")})
+    if os.environ.get("FAIRE_CACHE") and branch == "dev":
+        # a schedule refilling the collection cache; without a cache runner it does nothing
+        # (the pipeline of a push to dev would sync, which no schedule asked for)
+        if superdataset and cache_runner:
+            return rendered(jobs=[("cache", "faire cache")], job_runners={"cache": cache_runner})
+        return rendered()
     if superdataset and branch.startswith("rel/"):
         return rendered(jobs=[("release", "faire release")],
                         job_runners=tagged(data_runner, "release"))
