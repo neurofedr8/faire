@@ -216,7 +216,14 @@ def publish(ds: Dataset, branch: str, ci: bool = False) -> None:
         if not name.startswith(COLLECTION_PREFIX):
             continue
         if name not in ds.repo.get_remotes():
-            ds.repo.enable_remote(name)
+            try:
+                ds.repo.enable_remote(name)
+            except CommandError as exc:
+                # a store may be reachable from some runners only: content wanted there is
+                # caught by the check below, unless another collection remote holds it
+                logger.warning("%s cannot be enabled here, so nothing is sent to it: %s",
+                               name, str(exc).rsplit("[err:", 1)[-1].strip(" ]'\n"))
+                continue
             remotes.verify(ds, name)
         url = ds.config.get(f"remote.{name}.url") or ""
         hf = remotes.kind(url) == "hf"
