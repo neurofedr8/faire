@@ -125,3 +125,24 @@ def test_release_s3_holds_history_and_content(dataset, bucket, tmp_path):
     # a fresh clone gets the same remotes back without initialising them again
     remotes.create(copy, spec, storage_only=False)
     assert remotes.status(copy, spec) == "ok"
+
+
+def test_publish_skips_a_store_not_reachable_here(dataset, tmp_path, caplog):
+    from faire import tasks
+
+    (tmp_path / "gone").mkdir()
+    dataset.repo.call_annex(["initremote", "collection-gone", "type=directory",
+                             f"directory={tmp_path / 'gone'}", "encryption=none",
+                             "autoenable=false"])
+    clone_ = clone(source=dataset.path, path=str(tmp_path / "clone"), result_renderer="disabled")
+    (tmp_path / "gone").rmdir()
+    assert "collection-gone" in remotes.special_names(clone_)  # known, but not enabled here
+    clone_.repo.call_git(["checkout", "-q", "-b", "work"])
+    # a directory remote's path is not recorded in git-annex: enabling it needs the path
+    with caplog.at_level("WARNING", logger="faire.tasks"):
+        tasks.publish(clone_, "work")  # no annexed file changed: nothing is lost
+    assert "collection-gone cannot be enabled here" in caplog.text
+    (tmp_path / "clone" / "new.bin").write_bytes(b"\1" * 1024)
+    clone_.save(message="new", result_renderer="disabled")
+    with pytest.raises(tasks.TaskError, match="in no collection remote"):
+        tasks.publish(clone_, "work")  # the content would be left in this clone only
