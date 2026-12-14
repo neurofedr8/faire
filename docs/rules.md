@@ -17,6 +17,7 @@ datalad-container configuration (`image`, `cmdexec`).
     faire-after = unwarp                            ; optional, multi-valued
     faire-runner = gpu                              ; optional runner tag
     faire-remotes = collection-sensitive-*          ; optional, special remotes the job enables
+    faire-timeout = 14h                             ; optional, timeout of the CI job
 ```
 
 | Key | Meaning |
@@ -27,6 +28,7 @@ datalad-container configuration (`image`, `cmdexec`).
 | `faire-cmd` | Arguments substituted for `{cmd}` in `cmdexec`. May use DataLad's `{inputs}` and `{outputs}`. |
 | `faire-after` | Rules this one runs after when both are planned. Changes made by later rules never make an earlier rule due again. |
 | `faire-runner` | Runner tag of the CI job running this rule. |
+| `faire-timeout` | Timeout of the CI job, in hours and minutes: `14h`, `90m`, `1h30m`. Checks take it too. Unset, the job keeps the platform's default (60 minutes on GitLab). GitLab ends a job at the maximum job timeout of its runner at the latest: see `maximum_timeout` in [GitLab](gitlab.md#setting-up-a-hosts-runners). |
 | `faire-remotes` | Special remotes, as names or patterns separated by spaces or commas, that the CI job enables (its `FAIRE_ENABLE_REMOTES`, see [GitLab](gitlab.md#ci-variables-and-jobs)). Checks take it too. Unset, the job keeps the CI/CD variable of the same name. |
 
 Patterns and commands use `{entity}` placeholders, filled from the session's sample (the entity

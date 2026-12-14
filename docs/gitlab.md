@@ -180,7 +180,14 @@ sensitive:                       # the name: it names the token below
   tags: [sensitive-runner]
   protected: true                # only jobs of protected branches and tags
   run_untagged: false
+  maximum_timeout: 86400         # optional: longest job it runs, in seconds
 ```
+
+A job ends at its `faire-timeout` ([rules](rules.md)) or, if sooner, at the maximum job timeout of
+its runner: give the runners of long rules a `maximum_timeout` at least as long. Without it the
+runner keeps GitLab's default, and so does a job without `faire-timeout` (60 minutes unless the
+project says otherwise). `faire report` runs in the job's `after_script`, which GitLab limits
+separately.
 
 The other files of the template hold two placeholders that faire fills in: `@TOKEN:<name>@`
 is the token of the runner `<name>`, and `@ENV:<NAME>@` the value of an environment variable

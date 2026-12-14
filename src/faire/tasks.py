@@ -26,7 +26,15 @@ from faire import remotes
 from faire.branches import checkout_sources
 from faire.containers import entries, get_image, install_cached
 from faire.merging import drivers
-from faire.rules import Artifacts, Check, configured, expand, load, proposals
+from faire.rules import (
+    Artifacts,
+    Check,
+    configured,
+    expand,
+    load,
+    proposals,
+    timeout_minutes,
+)
 from faire.state import (
     BASE,
     TRAILER_RULE,
@@ -64,6 +72,7 @@ class Task:
     after: tuple[str, ...] = ()
     runner: str | None = None
     remotes: str | None = None
+    timeout: str | None = None
 
 
 def active_branch(ds: Dataset) -> str:
@@ -108,7 +117,7 @@ def plan(ds: Dataset, branch: str | None = None) -> list[Task]:
             rule = rules[name]
             tasks.append(Task(f"{name}:{label}", name, label,
                               tuple(f"{a}:{label}" for a in rule.after if a in planned),
-                              rule.runner, rule.remotes))
+                              rule.runner, rule.remotes, rule.timeout))
         done |= set(ready)
     return tasks
 
@@ -517,7 +526,8 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
         # a schedule refilling the collection cache; without a cache runner it does nothing
         # (the pipeline of a push to dev would sync, which no schedule asked for)
         if superdataset and cache_runner:
-            return rendered(jobs=[("collection-cache", "faire cache")], job_runners={"collection-cache": cache_runner})
+            return rendered(jobs=[("collection-cache", "faire cache")],
+                            job_runners={"collection-cache": cache_runner})
         return rendered()
     if superdataset and branch.startswith("rel/"):
         return rendered(jobs=[("release", "faire release")],
@@ -611,6 +621,8 @@ def render_gitlab(p: Pipeline) -> str:
             job["tags"] = [t.runner]
         if t.remotes is not None:
             job["variables"] = {remotes.ENABLE_ENV: t.remotes}
+        if t.timeout:
+            job["timeout"] = t.timeout
         jobs[_job("task-", t.id)] = job
     if p.tasks:
         jobs["status"] = {"stage": "status", "script": ["faire status --next-wave"],
@@ -623,6 +635,8 @@ def render_gitlab(p: Pipeline) -> str:
                "allow_failure": not c.blocking}
         if c.remotes is not None:
             job["variables"] = {remotes.ENABLE_ENV: c.remotes}
+        if c.timeout:
+            job["timeout"] = c.timeout
         if c.runner:
             job["tags"] = [c.runner]
         elif c.name == COMPLETENESS and p.git_runner:  # faire's own check: reads git only
@@ -680,11 +694,15 @@ def render_github(p: Pipeline) -> str:
                   **({"runner": p.job_runners[n]} if n in p.job_runners else {}),
                   **({"artifacts": list(p.artifacts[_job("", n)].paths)}
                      if _job("", n) in p.artifacts else {})} for n, c in p.jobs],
-        "levels": [{"include": [{"task": t.id, "runner": t.runner or "ubuntu-latest"}
+        "levels": [{"include": [{"task": t.id, "runner": t.runner or "ubuntu-latest",
+                                 **({"timeout_minutes": timeout_minutes(t.timeout)}
+                                    if t.timeout else {})}
                                 for t in level]} for level in levels(p.tasks)],
         "status": bool(p.tasks),
         "checks": {"include": [{"check": c.name, "blocking": c.blocking,
-                                **({"after": list(c.after)} if c.after else {})}
+                                **({"after": list(c.after)} if c.after else {}),
+                                **({"timeout_minutes": timeout_minutes(c.timeout)}
+                                   if c.timeout else {})}
                                for c in p.checks]},
         "pending": list(p.pending),
         "merge": p.merge,
