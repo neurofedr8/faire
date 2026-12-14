@@ -13,7 +13,10 @@ workflow:
     when: never
   - when: always
 faire-plan:
-  image: $FAIRE_IMAGE
+  image:
+    name: $FAIRE_IMAGE
+    entrypoint:
+    - ''
   before_script:
   - sh -c "${FAIRE_SETUP:-true}"
   - git fetch -q origin "+refs/heads/$CI_COMMIT_REF_NAME:refs/remotes/origin/$CI_COMMIT_REF_NAME"

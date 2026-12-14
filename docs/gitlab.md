@@ -29,6 +29,22 @@ helper.
 directory clones what exists and reports only real differences. Use `--dry-run` to see what a
 run would do.
 
+## Token permissions
+
+The commands that run outside the pipelines take a GitLab token, as `FAIRE_GITLAB_TOKEN`. A
+group access token on the root group works for each; the role and scopes each needs:
+
+| Command | Role on the group | Scopes | Used for |
+|---|---|---|---|
+| `faire init` | Maintainer | `api` | creating subgroups and projects, settings, pushing |
+| `faire runners` | Owner | `create_runner`, plus `manage_runner` with `--reset-token` | creating runners and resetting their tokens |
+| `faire index` | Developer or more, as allowed to push to `dev` | `write_repository`; `api` too with `--subdataset` | pushing the instance; creating `<instance>-samples/<sample>` repositories |
+
+`faire index` runs on receiving hosts, so give it a token of its own,
+rather than the Owner token of `faire runners`. The `index` row is read from the
+code and not yet checked against a GitLab instance. Without `FAIRE_GITLAB_TOKEN`, `index`
+falls back to git's own credentials, for pushing only.
+
 ## What init configures on each project
 
 - Default branch `base` for standard and derived datasets, `dev` for streams and the
@@ -57,7 +73,7 @@ Set on the root group:
 | Variable | Purpose |
 |---|---|
 | `FAIRE_GITLAB_TOKEN` | masked; faire pushes, opens merge requests and starts pipelines with it (the job token can do none of these across projects) |
-| `FAIRE_IMAGE` | image running every job: one with faire, DataLad, datalad-container, datalad-next (its `git-annex-remote-archivist` on the `PATH`, for archived samples) and git-annex, or a stock image plus `FAIRE_SETUP` |
+| `FAIRE_IMAGE` | image running every job, whose entrypoint faire resets (`entrypoint: [""]`, so the `faire` entrypoint of faire's own image does not run `faire sh`): one with faire, DataLad, datalad-container, datalad-next (its `git-annex-remote-archivist` on the `PATH`, for archived samples) and git-annex, or a stock image plus `FAIRE_SETUP` |
 | `FAIRE_SETUP` | optional shell commands run first in every job, e.g. installing faire on `alpine:3` |
 | `FAIRE_ARTIFACTS_EXPIRE` | optional: how long report artifacts are kept (`expire_in`, default `30 days`) |
 | `FAIRE_CACHE_RUNNER` | optional: tag of the runner filling the local collection cache (see below); without it no `cache` job runs |

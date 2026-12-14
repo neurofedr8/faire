@@ -143,6 +143,8 @@ def runners_cmd(repository, directory, vcs_ref, data, data_file, defaults, platf
     from faire.templates import TemplateError, render_kind
 
     answers = _answers(data, data_file)
+    if platform_url:  # the template's question about the server is answered by the option
+        answers.setdefault("gitlab_url", platform_url)
     # bad platform options fail now, not after the questions have been answered
     platform = _platform(platform_kind, group, platform_url) if platform_kind != "none" else None
     with tempfile.TemporaryDirectory() as tmp:
