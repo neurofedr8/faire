@@ -45,6 +45,22 @@ rather than the Owner token of `faire runners`. The `index` row is read from the
 code and not yet checked against a GitLab instance. Without `FAIRE_GITLAB_TOKEN`, `index`
 falls back to git's own credentials, for pushing only.
 
+The token of the CI jobs is the same variable, set on the root group (see below): a group
+access token with the Maintainer role and the `api` scope.
+
+- **Maintainer:** init protects `base`, `dev`, `pilot` and the session branches with push access
+  for Maintainers, and the jobs push to them (updates, conversions, status, `faire merge`).
+- **`api`:** git read and write access to the repositories over HTTPS, which includes the
+  group's other repositories (subdatasets, collections) that the job token cannot reach, and the
+  API calls of the jobs: opening, commenting on and closing merge requests, reading approvals,
+  deleting session branches and starting pipelines downstream. `read_repository` and
+  `write_repository` alone are not enough, as they give git access only.
+- **Not Owner:** nothing in the jobs creates runners or changes group settings.
+- Approvals must come from someone other than the token's user (the group access token's bot),
+  so reviewers are normal group members.
+- Without it, a job stops at once with `FAIRE_GITLAB_TOKEN is not set in this job`. A
+  protected variable is only exposed to protected branches and tags.
+
 ## What init configures on each project
 
 - Default branch `base` for standard and derived datasets, `dev` for streams and the
@@ -86,6 +102,10 @@ server URLs to the job token, so subdatasets and pushes authenticate with
 `FAIRE_GITLAB_TOKEN` through an in-process credential helper. The templates' fixed
 `.gitlab-ci.yml` and the rendered child pipelines share these steps
 (`faire.tasks.BEFORE_SCRIPT`).
+
+Runner containers have no git identity, which `git annex init` and every commit need: in a CI
+job faire commits as `faire <faire@<server host>>`, through the environment of its own git
+processes, unless git is configured with a `user.name` and `user.email`.
 
 Pushes that must not start work skip CI: init's pushes (except those bringing the ma-DMP to
 the superdataset's `dev`, whose pipeline fills the collection cache), task pushes within a wave, `update`'s

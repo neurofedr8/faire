@@ -37,6 +37,27 @@ def main(ctx, verbose: int) -> None:
         from faire.platform import credentials
 
         ctx.with_resource(credentials.git_auth(url, token))
+    if os.environ.get("GITLAB_CI") or os.environ.get("GITHUB_ACTIONS"):
+        _ci_identity()
+
+
+def _ci_identity() -> None:
+    """Give git an identity in a CI job when it has none: ``git annex init`` and every commit
+    faire makes need one, and runner containers have none. Only the environment of this process
+    and of the git processes it starts is set, so nothing is written to disk and an identity
+    configured by the site wins."""
+    import os
+    import subprocess
+    from urllib.parse import urlsplit
+
+    host = urlsplit(os.environ.get("CI_SERVER_URL", "")).hostname or "localhost"
+    for setting, value in (("NAME", "faire"), ("EMAIL", f"faire@{host}")):
+        found = subprocess.run(["git", "config", "--get", f"user.{setting.lower()}"],
+                               capture_output=True, check=False)
+        if found.returncode == 0 and found.stdout.strip():
+            continue
+        for role in ("AUTHOR", "COMMITTER"):
+            os.environ.setdefault(f"GIT_{role}_{setting}", value)
 
 
 @main.command("validate")
@@ -401,6 +422,8 @@ def run_cmd(dataset_path, task_id, run_all, no_push) -> None:
 
     if bool(task_id) == bool(run_all):
         raise click.UsageError("give either --task or --all")
+    if task_id == "update" or not no_push:  # update fetches origin whatever --no-push says
+        _require_ci_token()
     ds = _dataset(dataset_path)
     try:
         if task_id == "update":
@@ -471,6 +494,19 @@ def _waived(ds, sample) -> tuple[str, ...]:
     return waived_patterns(ds, sample) if sample else ()
 
 
+def _require_ci_token() -> None:
+    """In a GitLab CI job, stop at once without FAIRE_GITLAB_TOKEN: the job token is removed
+    from ``origin`` by the job's setup, so git has no other credentials and would fail later
+    with an unrelated "unable to get password from user"."""
+    import os
+
+    if os.environ.get("GITLAB_CI") and not os.environ.get("FAIRE_GITLAB_TOKEN"):
+        raise click.ClickException(
+            "FAIRE_GITLAB_TOKEN is not set in this job, so git cannot authenticate: set it as "
+            "a CI/CD variable of the root group (a protected variable reaches protected "
+            "branches only)")
+
+
 def _platform_from_env():
     """The platform of the running CI job (GitLab), with a token from FAIRE_GITLAB_TOKEN."""
     import os
@@ -529,6 +565,8 @@ def status_cmd(dataset_path, write, no_push, next_wave) -> None:
     from faire import lifecycle as L
     from faire.state import sample_of
 
+    if not (write or no_push):
+        _require_ci_token()
     ds = _dataset(dataset_path)
     branch = ds.repo.get_active_branch() or ""
     label = sample_of(branch)
@@ -558,6 +596,8 @@ def status_cmd(dataset_path, write, no_push, next_wave) -> None:
 @click.option("--no-push", is_flag=True)
 def mark_cmd(assignment, dataset_path, by, no_push) -> None:
     """Declare a source stream absent for the current session (missing or partial)."""
+    if not no_push:
+        _require_ci_token()
     from faire import lifecycle as L
 
     stream, _, value = assignment.partition("=")
@@ -624,6 +664,7 @@ def propose_cmd(dataset_path) -> None:
     without them the branches are pushed only."""
     from faire import lifecycle as L
 
+    _require_ci_token()
     ds = _dataset(dataset_path)
     try:
         platform, repo = _platform_from_env()
