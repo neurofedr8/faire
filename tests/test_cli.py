@@ -89,3 +89,42 @@ def test_ci_identity_keeps_the_sites(monkeypatch, tmp_path):
     import os
 
     assert "GIT_AUTHOR_NAME" not in os.environ and "GIT_COMMITTER_EMAIL" not in os.environ
+
+
+def _git_config_env():
+    import os
+
+    count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    return [(os.environ[f"GIT_CONFIG_KEY_{n}"], os.environ[f"GIT_CONFIG_VALUE_{n}"])
+            for n in range(count)]
+
+
+def test_annex_allowed_ips_reach_git(monkeypatch):
+    import subprocess
+
+    monkeypatch.setenv("FAIRE_ANNEX_ALLOWED_IPS", " 10.1.2.3   10.1.2.4 ")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.name")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "kept")
+    assert CliRunner().invoke(main, ["status", "--help"]).exit_code == 0
+    assert _git_config_env() == [("user.name", "kept"),
+                                 ("annex.security.allowed-ip-addresses", "10.1.2.3 10.1.2.4")]
+    got = subprocess.run(["git", "config", "--get", "annex.security.allowed-ip-addresses"],
+                         capture_output=True, text=True, check=True)
+    assert got.stdout.strip() == "10.1.2.3 10.1.2.4"
+
+
+def test_annex_allowed_ips_unset_changes_nothing(monkeypatch):
+    import os
+
+    monkeypatch.delenv("FAIRE_ANNEX_ALLOWED_IPS", raising=False)
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+    assert CliRunner().invoke(main, ["status", "--help"]).exit_code == 0
+    assert "GIT_CONFIG_COUNT" not in os.environ
+
+
+def test_annex_allowed_ips_rejects_ranges(monkeypatch):
+    monkeypatch.setenv("FAIRE_ANNEX_ALLOWED_IPS", "10.0.0.0/8")
+    result = CliRunner().invoke(main, ["status", "--help"])
+    assert result.exit_code != 0
+    assert "exact IP addresses" in result.output
