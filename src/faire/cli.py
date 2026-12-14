@@ -30,6 +30,8 @@ def main(ctx, verbose: int) -> None:
     except ValueError as exc:
         raise click.UsageError(str(exc)) from exc
 
+    _annex_allowed_ips()
+
     # In GitLab CI the job token cannot push: git authenticates with FAIRE_GITLAB_TOKEN
     # through an in-process credential helper (never written to disk or to remote URLs).
     url, token = os.environ.get("CI_SERVER_URL"), os.environ.get("FAIRE_GITLAB_TOKEN")
@@ -39,6 +41,25 @@ def main(ctx, verbose: int) -> None:
         ctx.with_resource(credentials.git_auth(url, token))
     if os.environ.get("GITLAB_CI") or os.environ.get("GITHUB_ACTIONS"):
         _ci_identity()
+
+
+def _annex_allowed_ips() -> None:
+    """Let git-annex reach the addresses listed in ``FAIRE_ANNEX_ALLOWED_IPS`` (annex.security.
+    allowed-ip-addresses): by default it refuses private addresses, such as an internal S3
+    server. Set through the environment of this process and of the git processes it starts,
+    after any entries already there, so a CI/CD variable of a group or instance is enough."""
+    import os
+
+    value = " ".join(os.environ.get("FAIRE_ANNEX_ALLOWED_IPS", "").split())
+    if not value:
+        return
+    if "/" in value:  # git-annex matches exact addresses; a range would silently never match
+        raise click.UsageError(
+            "FAIRE_ANNEX_ALLOWED_IPS takes exact IP addresses separated by spaces, not ranges")
+    count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    os.environ[f"GIT_CONFIG_KEY_{count}"] = "annex.security.allowed-ip-addresses"
+    os.environ[f"GIT_CONFIG_VALUE_{count}"] = value
+    os.environ["GIT_CONFIG_COUNT"] = str(count + 1)
 
 
 def _ci_identity() -> None:
