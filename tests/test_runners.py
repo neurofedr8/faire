@@ -23,6 +23,9 @@ kind:
 host:
   type: str
   default: h1
+gitlab_url:
+  type: str
+  default: https://gitlab.example.org
 roles:
   type: str
   default: "git+data"
@@ -47,6 +50,7 @@ CONFIG = """\
 {%- for r in roles.split('+') %}
 [[runners]]
   name = "{{ r }}"
+  url = "{{ gitlab_url }}"
   token = "@TOKEN:{{ r }}@"
   environment = ["AWS_SECRET_ACCESS_KEY=@ENV:FAIRE_TEST_SECRET@"]
 {%- endfor %}
@@ -93,6 +97,16 @@ def test_selected_role(tmp_path, template, platform):
     assert 'token = "@' not in (out / "config.toml").read_text()
     [(spec, _)] = platform.runners.values()
     assert spec == RunnerSpec("data@h1", ("faire-runner", "extra"), True, False)
+
+
+def test_platform_url_answers_the_question(tmp_path, template, platform):
+    out = tmp_path / "host"
+    assert run(template, out, "--platform-url", "https://git.lab.org").exit_code == 0
+    assert 'url = "https://git.lab.org"' in (out / "config.toml").read_text()
+    other = tmp_path / "other"
+    assert run(template, other, "--platform-url", "https://git.lab.org",
+               "--data", "gitlab_url=https://other.org", "--reset-token").exit_code == 0
+    assert 'url = "https://other.org"' in (other / "config.toml").read_text()
 
 
 def test_first_run_then_second(tmp_path, template, platform):
