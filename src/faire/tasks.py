@@ -573,7 +573,8 @@ def render_gitlab(p: Pipeline) -> str:
     jobs: dict[str, dict] = {
         "stages": ["jobs", "tasks", "status", "checks", "merge", "downstream"],
         # CI checks out a detached commit; faire reads the session from the branch
-        "default": {"image": "$FAIRE_IMAGE", "before_script": BEFORE_SCRIPT},
+        "default": {"image": {"name": "$FAIRE_IMAGE", "entrypoint": [""]},
+                    "before_script": BEFORE_SCRIPT},
     }
     for name, command in p.jobs:
         jobs[_job("", name)] = {"stage": "jobs", "script": [command]}
