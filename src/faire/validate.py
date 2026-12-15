@@ -15,6 +15,7 @@ from jsonschema import Draft202012Validator
 from faire.plan import (
     AWS_HOST,
     DERIVED_FROM,
+    HF_RESOURCE_GROUP,
     HF_URL,
     ROOT,
     is_huggingface,
@@ -278,9 +279,17 @@ def _huggingface(datasets: list[dict]) -> list[Violation]:
         stream = any("faire" in t for t in d.get("technical_resource", []))
         for j, dist in enumerate(d.get("distribution", [])):
             url = dist["access_url"]
+            where = f"{_where(i, d)}.distribution[{j}] ({dist['title']})"
+            group = dist["faire"].get("resource_group")
+            if group is not None:
+                if not is_huggingface(url):
+                    out.append(Violation(where, "resource_group applies to Hugging Face "
+                                         "distributions only"))
+                elif not HF_RESOURCE_GROUP.fullmatch(group):
+                    out.append(Violation(where, "resource_group must be 24 lowercase "
+                                         "hexadecimal characters"))
             if not is_huggingface(url):
                 continue
-            where = f"{_where(i, d)}.distribution[{j}] ({dist['title']})"
             if not HF_URL.fullmatch(url):
                 out.append(Violation(where, "Hugging Face access_url must be "
                                      "https://huggingface.co/datasets/<org>/<name>"))

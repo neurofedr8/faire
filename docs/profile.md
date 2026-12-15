@@ -111,6 +111,7 @@ human landing page of the service.
 |---|---|---|
 | `stage` | yes | `collection`, `accepted` or `release`, or a list of them, e.g. `["collection", "accepted"]`; `release` cannot be combined with another stage |
 | `wanted` | yes | git-annex preferred-content expression selecting the content this remote receives, e.g. `not metadata=distribution-restrictions=*` |
+| `resource_group` | no | Hugging Face distributions only: ID of the resource group a repository faire creates is put in, see [Hugging Face](#hugging-face) |
 
 Each dataset lists its own distributions in full, even when several datasets push to the same host.
 
@@ -160,6 +161,12 @@ stage:
 - **A missing repository is created, private**, when faire first sets up its remote: by
   `faire init` for `collection` and `accepted` distributions, by the first release for `release`
   ones. faire never changes the visibility of a repository: make it public yourself.
+- **Resource group.** In an organisation with resource groups (Team & Enterprise plans), a new
+  private repository is visible to every member. Set `faire.resource_group` on the distribution
+  to the group's ID (24 hexadecimal characters, in the URL of the group's page on the Hub) and
+  faire creates the repository in that group; if Hugging Face refuses (unknown group, plan without
+  resource groups, token without rights in the group), the release fails and nothing is created.
+  An existing repository is never moved: faire logs that it left it as it is.
 - faire needs a token with write access in `HF_TOKEN` (with the right to create repositories
   in the namespace, unless they exist); it is not stored.
 - The repository holds the dataset's history and, with git-lfs, its wanted content. Early
