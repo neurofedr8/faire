@@ -2,7 +2,8 @@
 tokens of runners created on the platform.
 
 faire knows nothing of the roles: the template lists its runners in ``runners.yml`` (name ->
-description, tags, protected, run_untagged) and its files hold two placeholders, filled in here:
+description, tags, protected, run_untagged, maximum_timeout) and its files hold two
+placeholders, filled in here:
 ``@TOKEN:<name>@`` (the token of that runner) and ``@ENV:<NAME>@`` (an environment variable).
 """
 
@@ -46,9 +47,13 @@ def load_specs(path: Path) -> dict[str, RunnerSpec]:
             tags = item.get("tags", [])
             if not isinstance(tags, list) or not item.get("description"):
                 raise ValueError(f"{name}: needs a description and a list of tags")
+            limit = item.get("maximum_timeout")
+            if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int)
+                                      or limit < 1):
+                raise ValueError(f"{name}: maximum_timeout is a number of seconds")
             specs[str(name)] = RunnerSpec(
                 str(item["description"]), tuple(map(str, tags)),
-                bool(item.get("protected", False)), bool(item.get("run_untagged", False)))
+                bool(item.get("protected", False)), bool(item.get("run_untagged", False)), limit)
     except (OSError, ValueError, AttributeError, yaml.YAMLError) as exc:
         raise RunnersError(f"cannot read {SPECS_FILE}: {exc}") from exc
     return specs

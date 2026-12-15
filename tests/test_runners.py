@@ -242,6 +242,25 @@ def test_gitlab_runner_calls():
     assert http.calls[-1][0] == "/runners/4/reset_authentication_token"
 
 
+def test_gitlab_runner_maximum_timeout():
+    http = Http([])
+    gitlab(http).create_runner(RunnerSpec("a", ("x",), maximum_timeout=86400))
+    assert http.calls[0][1]["maximum_timeout"] == 86400
+
+
+def test_runners_yml_maximum_timeout(tmp_path):
+    from faire.runners import RunnersError, load_specs
+
+    path = tmp_path / "runners.yml"
+    path.write_text("a: {description: a@h, tags: [x], maximum_timeout: 86400}\n"
+                    "b: {description: b@h, tags: [y]}\n")
+    specs = load_specs(path)
+    assert specs["a"].maximum_timeout == 86400 and specs["b"].maximum_timeout is None
+    path.write_text("a: {description: a@h, tags: [x], maximum_timeout: 14h}\n")
+    with pytest.raises(RunnersError, match="maximum_timeout"):
+        load_specs(path)
+
+
 @pytest.mark.parametrize("call", ["create", "reset"])
 def test_gitlab_runner_denied(call):
     gl = gitlab(Http(fail=403))

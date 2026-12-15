@@ -40,6 +40,7 @@ class RunnerSpec:
     tags: tuple[str, ...] = ()
     protected: bool = False  # runs only jobs of protected branches and tags
     run_untagged: bool = False
+    maximum_timeout: int | None = None  # longest job it runs, in seconds; None: the default
 
 
 class Platform(ABC):

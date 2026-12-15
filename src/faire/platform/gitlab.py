@@ -281,11 +281,13 @@ class GitLabPlatform(Platform):
     def create_runner(self, spec: RunnerSpec) -> tuple[str, str]:
         try:
             group = self.gl.groups.get(self.group)
-            made = self.gl.http_post("/user/runners", post_data={
-                "runner_type": "group_type", "group_id": group.id,
-                "description": spec.description, "tag_list": list(spec.tags),
-                "run_untagged": spec.run_untagged,
-                "access_level": "ref_protected" if spec.protected else "not_protected"})
+            data = {"runner_type": "group_type", "group_id": group.id,
+                    "description": spec.description, "tag_list": list(spec.tags),
+                    "run_untagged": spec.run_untagged,
+                    "access_level": "ref_protected" if spec.protected else "not_protected"}
+            if spec.maximum_timeout is not None:
+                data["maximum_timeout"] = spec.maximum_timeout
+            made = self.gl.http_post("/user/runners", post_data=data)
         except gle.GitlabAuthenticationError as exc:
             raise self._denied("create", exc) from exc
         except gle.GitlabError as exc:

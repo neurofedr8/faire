@@ -365,3 +365,29 @@ def test_entry_names_its_remotes(monkeypatch):
     found, _ = rules.load(None)
     assert found["r"].remotes == "collection-a collection-b accepted-*"
     assert found["plain"].remotes is None
+
+
+def test_timeout_of_rendered_jobs():
+    pipe = T.Pipeline(tasks=[T.Task("a:s", "a", "s", timeout="14h"), T.Task("b:s", "b", "s")],
+                      checks=[Check("v", True, ("collection",), "", timeout="90m"),
+                              Check("w", True, ("collection",), "")])
+    jobs = yaml.safe_load(T.render_gitlab(pipe))
+    assert {n: j["timeout"] for n, j in jobs.items() if isinstance(j, dict) and "timeout" in j} \
+        == {"task-a-s": "14h", "check-v": "90m"}
+    inputs = json.loads(T.render_github(pipe))
+    assert inputs["levels"][0]["include"][0]["timeout_minutes"] == 840
+    assert "timeout_minutes" not in inputs["levels"][0]["include"][1]
+    assert inputs["checks"]["include"][0]["timeout_minutes"] == 90
+
+
+def test_entry_timeout(monkeypatch):
+    from faire import rules
+
+    entry = {"faire-sourcedata": ("src",), "faire-cmd": "x"}
+    monkeypatch.setattr(rules, "entries", lambda ds: {
+        "slow": {**entry, "faire-timeout": ("1h30m",)}, "plain": entry})
+    found, _ = rules.load(None)
+    assert found["slow"].timeout == "1h30m" and found["plain"].timeout is None
+    monkeypatch.setattr(rules, "entries", lambda ds: {"bad": {**entry, "faire-timeout": ("soon",)}})
+    with pytest.raises(rules.RuleError, match="bad: faire-timeout: 'soon'"):
+        rules.load(None)

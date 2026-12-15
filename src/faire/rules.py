@@ -56,6 +56,7 @@ class Rule:
     runner: str | None = None
     artifacts: Artifacts = Artifacts()
     remotes: str | None = None  # FAIRE_ENABLE_REMOTES of its job
+    timeout: str | None = None  # CI timeout of its job, as ``14h``
 
     @property
     def primary(self) -> bool:
@@ -75,6 +76,7 @@ class Check:
     artifacts: Artifacts = Artifacts()
     after: tuple[str, ...] = ()  # checks that must pass first, else this one does not run
     remotes: str | None = None  # FAIRE_ENABLE_REMOTES of its job
+    timeout: str | None = None  # CI timeout of its job, as ``14h``
 
 
 @dataclass(frozen=True)
@@ -96,12 +98,13 @@ def load(ds: Dataset) -> tuple[dict[str, Rule], dict[str, Check]]:
                                  _one(props, "faire-cmd", ""), _all(props, "faire-input"),
                                  _one(props, "faire-runner"), _all(props, "faire-config"),
                                  _artifacts(name, props), _all(props, "faire-after"),
-                                 _remotes(props))
+                                 _remotes(props), _timeout(name, props))
         elif "faire-sourcedata" in props:
             rules[name] = Rule(name, _all(props, "faire-sourcedata"), _all(props, "faire-input"),
                                _all(props, "faire-output"), _one(props, "faire-cmd", ""),
                                _all(props, "faire-after"), _one(props, "faire-runner"),
-                               _artifacts(name, props), _remotes(props))
+                               _artifacts(name, props), _remotes(props),
+                               _timeout(name, props))
     for rule in rules.values():
         unknown = [a for a in rule.after if a not in rules]
         if unknown:
@@ -117,6 +120,26 @@ def _remotes(props: dict) -> str | None:
     """The special remotes the job of an entry enables (``faire-remotes``, names or patterns)."""
     found = _all(props, "faire-remotes")
     return " ".join(w for v in found for w in v.replace(",", " ").split()) if found else None
+
+
+def timeout_minutes(value: str) -> int:
+    """Minutes of a duration written in hours and minutes (``14h``, ``90m``, ``1h30m``)."""
+    found = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?", value.strip())
+    minutes = 60 * int(found.group(1) or 0) + int(found.group(2) or 0) if found else 0
+    if not minutes:
+        raise ValueError(f"{value!r} is not a duration like 14h, 90m or 1h30m")
+    return minutes
+
+
+def _timeout(name: str, props: dict) -> str | None:
+    value = _one(props, "faire-timeout")
+    if value is None:
+        return None
+    try:
+        timeout_minutes(value)
+    except ValueError as exc:
+        raise RuleError(f"{name}: faire-timeout: {exc}") from exc
+    return value.strip()
 
 
 def _artifacts(name: str, props: dict) -> Artifacts:
