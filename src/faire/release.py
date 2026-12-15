@@ -244,8 +244,10 @@ def _missing(ds: Dataset, ident: str, t: Target, commit: str, ref: str) -> list[
     return out
 
 
-def release(sup: Dataset, plan: Plan, platform=None, repository=None) -> list[str]:
-    """Run the release on the checked-out ``rel/<version>`` branch."""
+def release(sup: Dataset, plan: Plan, platform=None, repository=None,
+            allow_real_dates: bool = False) -> list[str]:
+    """Run the release on the checked-out ``rel/<version>`` branch. With ``allow_real_dates``
+    the dates of fake-dated datasets are still checked, but reported as warnings."""
     branch = sup.repo.get_active_branch() or ""
     version = version_of(branch)
     lines = bump(sup, plan, version)
@@ -255,8 +257,9 @@ def release(sup: Dataset, plan: Plan, platform=None, repository=None) -> list[st
         raise ReleaseError("\n".join(errors))
     lines += lagging(found)
     errors = real_dates(sup, found)
-    if errors:
+    if errors and not allow_real_dates:
         raise ReleaseError("\n".join(errors))
+    lines += [f"warning: {e} (allowed)" for e in errors]
     failures = release_checks(found)
     if failures:
         raise ReleaseError("\n".join(failures))
