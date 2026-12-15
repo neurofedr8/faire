@@ -800,7 +800,10 @@ def verify_cmd(dmp_file, dataset_path, only, refs, fast, report_path, no_push) -
 @click.option("--dataset", "dataset_path", default=".", type=click.Path(file_okay=False))
 @click.option("--tag", "do_tag", is_flag=True,
               help="On main after the release merge: tag and push the tags.")
-def release_cmd(dataset_path, do_tag) -> None:
+@click.option("--allow-real-dates", is_flag=True, envvar="FAIRE_ALLOW_REAL_DATES",
+              help="Release even if a fake-dated dataset holds real dates (reported as "
+                   "warnings). Real dates may disclose acquisition dates.")
+def release_cmd(dataset_path, do_tag, allow_real_dates) -> None:
     """Release the study from the superdataset's rel/<version> branch."""
     from faire import release as R
 
@@ -817,7 +820,7 @@ def release_cmd(dataset_path, do_tag) -> None:
             except click.ClickException as exc:
                 logger.debug("continuing without a platform: %s", exc)
                 platform = repo = None
-            lines = R.release(ds, plan, platform, repo)
+            lines = R.release(ds, plan, platform, repo, allow_real_dates)
     except R.ReleaseError as exc:
         raise click.ClickException(str(exc)) from exc
     for line in lines:

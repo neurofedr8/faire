@@ -148,3 +148,14 @@ def test_real_dates_block_fake_dated_dataset(setup, tmp_path):
     assert "rel/0.9" not in Dataset(proj.path("study")).repo.get_branches()
     bids.repo.call_git(["revert", "--no-edit", "HEAD"])
     bids.repo.call_git(["push", "-q", "--no-verify", "origin", "dev"])
+
+
+def test_real_dates_allowed_by_flag(setup, tmp_path):
+    env, plan, proj, bids, _ = setup
+    bids.config.set("datalad.fake-dates", "true", scope="branch")
+    bids.save(path=".datalad/config", message="fake dates", result_renderer="disabled")
+    bids.repo.call_git(["push", "-q", "--no-verify", "origin", "dev"])
+    sup = superdataset(proj, tmp_path, "0.8")
+    lines = R.release(sup, plan, allow_real_dates=True)
+    assert any(l.startswith("warning: bids: real date in commit") for l in lines)  # noqa: E741
+    assert "rel/0.8" in Dataset(proj.path("study")).repo.get_branches()

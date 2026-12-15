@@ -193,3 +193,7 @@ For each dataset of the release whose configuration enables fake dates, the supe
 #### Scenario: Real-dated commit
 - **WHEN** a fake-dated dataset contains a commit made with the real date
 - **THEN** the release fails before any push, naming the dataset and the commit
+
+#### Scenario: Real dates allowed
+- **WHEN** a fake-dated dataset contains a commit made with the real date and `faire release` runs with `--allow-real-dates` (or `FAIRE_ALLOW_REAL_DATES` set)
+- **THEN** the release proceeds and reports each date as a warning

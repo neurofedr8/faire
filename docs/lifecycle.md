@@ -23,7 +23,9 @@ several, fails and the message lists what each candidate set lacks.
 the checked commit; it then merges with a merge commit (never squashed, so run records
 survive), pushes the target and deletes the session branch. Because faire makes the merge
 commit, datasets whose template sets `datalad.fake-dates = true` keep fake dates throughout,
-and `faire release` refuses to publish one whose history holds a real date.
+and `faire release` refuses to publish one whose history holds a real date, unless given
+`--allow-real-dates` (or `FAIRE_ALLOW_REAL_DATES` as a CI/CD variable of the release pipeline), which turns
+the refusal into warnings: real dates may disclose acquisition dates.
 
 A merge into `dev` syncs the `accepted` distributions and triggers the `base` pipeline of the
 datasets derived from this one. Pilots do not cascade; a merge into `pilot` runs the proposal
