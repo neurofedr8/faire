@@ -56,6 +56,8 @@ access token with the Maintainer role and the `api` scope.
   deleting session branches and starting pipelines downstream. `read_repository` and
   `write_repository` alone are not enough, as they give git access only.
 - **Not Owner:** nothing in the jobs creates runners or changes group settings.
+- A preview session's job also comments on its source session's pull request, in another
+  project of the group, which the same token reaches.
 - Approvals must come from someone other than the token's user (the group access token's bot),
   so reviewers are normal group members.
 - Without it, a job stops at once with `FAIRE_GITLAB_TOKEN is not set in this job`. A
@@ -120,9 +122,11 @@ merge` checks the approval itself, so it is required on every tier.
 
 Report artifacts (`faire-artifact`, see `docs/rules.md`) are readable by project members with
 the Developer role or above (`artifacts:access: developer`). The links faire posts on merge
-requests open `.../-/jobs/<id>/artifacts/file/<path>`: for HTML reports to display rather than
-download, the instance must serve those file types inline (GitLab Pages, or a web server
-rule); a report's relative links to other artifact files then resolve too.
+requests open the job's artifacts on GitLab Pages when the runner provides `CI_PAGES_DOMAIN`:
+`<protocol>://<CI_PAGES_DOMAIN>/<root group>/-/<rest of the project path>/-/jobs/<id>/artifacts/<path>`, so HTML reports
+display and their relative links to other artifact files resolve. Without Pages, they open
+`.../-/jobs/<id>/artifacts/file/<path>`, which the instance must serve inline (a web server
+rule) for HTML to display rather than download.
 
 Release distributions may be GitLab projects (`https://<server>/<path>.git`): faire creates
 them on first use. They carry git only, so their `wanted` content must live in git.

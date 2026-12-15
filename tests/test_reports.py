@@ -157,3 +157,12 @@ def test_parallel_jobs(tmp_path):
     ours = [b for _, b in platform.comments(repo, number) if b.startswith(R.MARKER)]
     assert len(ours) == 1
     assert all(f"- **{n}**: success" in ours[0] for n in names)
+
+
+def test_links_on_gitlab_pages(monkeypatch):
+    for key, value in (("CI_PAGES_DOMAIN", "pages.example.org"), ("CI_JOB_ID", "336"),
+                       ("CI_PROJECT_PATH", "lab/study/rawbids"), ("CI_SERVER_PROTOCOL", "https")):
+        monkeypatch.setenv(key, value)
+    assert R.line("mriqc", "success", "https://git/x/-/jobs/336", ["reports/a b.html"]) == (
+        "- **mriqc**: success: [reports/a b.html](https://pages.example.org/lab/-/study/rawbids"
+        "/-/jobs/336/artifacts/reports/a%20b.html)")

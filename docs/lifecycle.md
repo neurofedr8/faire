@@ -83,6 +83,11 @@ session changed, and keeps its results when the source session merges unchanged.
 merging the preview still needs a human approval. Preview sessions trigger nothing
 downstream; datasets derived from a preview dataset follow its `dev`.
 
+While a source session is open, the reports of its preview (`faire-report`) are also linked on that
+session's pull request, in the same faire comment, as `preview <dataset>: <rule>` lines. The
+preview finds it as the source's open pull request of the same branch name whose head its pointer
+is at; when none is found or reachable, the reports stay on the preview's own pull request.
+
 ## Configuration from pilots
 
 Some checks need configuration learned from pilot data, such as the expected files and sidecar
