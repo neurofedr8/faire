@@ -23,8 +23,8 @@ import json
 import logging
 import os
 import re
-from contextlib import contextmanager
 from collections.abc import Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
@@ -175,6 +175,8 @@ def plain_target(url: str) -> str:
 
 def special_names(ds: Dataset) -> set[str]:
     """Special remotes recorded in the git-annex branch, enabled here or not."""
+    if not hasattr(ds.repo, "get_special_remotes"):  # git-annex is not initialized here
+        return set()
     return {r.get("name") for r in ds.repo.get_special_remotes().values()}
 
 
@@ -194,6 +196,8 @@ def status(ds: Dataset, spec: RemoteSpec) -> str:
     target = content_target(ds, spec.name)
     if _git_only(ds, target):
         return "ok"
+    if not hasattr(ds.repo, "get_preferred_content"):  # no git-annex yet: nothing is set
+        return "wanted-differs"
     if ds.repo.get_preferred_content("wanted", target) != enforced(spec.wanted):
         return "wanted-differs"
     return "ok"
