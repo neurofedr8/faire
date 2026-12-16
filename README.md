@@ -1,4 +1,4 @@
-# faire : "Juste faire le!" 🄯
+# faire ; "Juste faire le!" 🄯
 
 A lot of Open-Science initiatives talk about open-science and data, here we try to just do it!
 
