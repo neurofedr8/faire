@@ -240,6 +240,30 @@ def test_huggingface_location_form(doc, url):
     assert any("(GIN)" in m and "Hugging Face access_url must be" in m for m in messages(doc))
 
 
+GROUP = "66980ecfc1e12a49c8f0e42d"
+
+
+def test_resource_group_valid(doc):
+    dist = ds(doc, "bids")["distribution"][1]
+    dist["access_url"] = HF
+    dist["faire"]["resource_group"] = GROUP
+    assert validate(doc) == []
+    assert Plan.from_document(doc).datasets["bids"].distributions[1].resource_group == GROUP
+
+
+def test_resource_group_not_huggingface(doc):
+    ds(doc, "bids")["distribution"][1]["faire"]["resource_group"] = GROUP
+    assert any("(GIN)" in m and "resource_group" in m for m in messages(doc))
+
+
+@pytest.mark.parametrize("group", ["my-group", GROUP.upper(), GROUP[:-1]])
+def test_resource_group_malformed(doc, group):
+    dist = ds(doc, "bids")["distribution"][1]
+    dist["access_url"] = HF
+    dist["faire"]["resource_group"] = group
+    assert any("(GIN)" in m and "resource_group" in m for m in messages(doc))
+
+
 def test_huggingface_stream(doc):
     ds(doc, "dicoms")["distribution"][0]["access_url"] = HF
     assert any("(dicoms)" in m and "stream" in m for m in messages(doc))

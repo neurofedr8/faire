@@ -18,6 +18,7 @@ from lfs_server import create_repository, serve
 pytestmark = pytest.mark.skipif(not shutil.which("openssl"), reason="openssl not found")
 
 TOKEN = "hf_test_token"
+GROUP = "66980ecfc1e12a49c8f0e42d"
 
 
 @pytest.fixture
@@ -162,6 +163,33 @@ def test_existing_repository_is_not_created_again(server):
     remotes.ensure_hf_repository(server.url)
 
     assert server.created == []
+
+
+def test_repository_created_in_the_resource_group(server):
+    server.groups = {GROUP}
+
+    remotes.ensure_hf_repository(f"{server.base}/datasets/lab/new", GROUP)
+
+    assert server.created == [("new", True)]
+    assert server.group_of == {"new": GROUP}
+
+
+def test_existing_repository_stays_outside_the_group(server, caplog):
+    server.groups = {GROUP}
+
+    with caplog.at_level("INFO", logger="faire.remotes"):
+        remotes.ensure_hf_repository(server.url, GROUP)
+
+    assert server.created == []
+    assert "left as it is" in caplog.text
+
+
+def test_refused_group_fails_and_creates_nothing(server):
+    with pytest.raises(remotes.RemoteError, match="refused.*400"):
+        remotes.ensure_hf_repository(f"{server.base}/datasets/lab/new", GROUP)
+
+    assert server.created == []
+    assert not (server.repos / "datasets" / "lab" / "new").exists()
 
 
 def test_missing_token(server, monkeypatch):

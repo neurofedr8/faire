@@ -123,7 +123,7 @@ A distribution on Hugging Face SHALL hold, at any stage, the history faire pushe
 - **THEN** sync fails and leaves it unchanged
 
 ### Requirement: Hugging Face repositories
-When faire first sets up a Hugging Face remote (`init` for `collection` and `accepted`, the first release for `release`), it SHALL create a missing dataset repository as private. It SHALL NOT change an existing repository's visibility.
+When faire first sets up a Hugging Face remote (`init` for `collection` and `accepted`, the first release for `release`), it SHALL create a missing dataset repository as private, in the distribution's `resource_group` when it sets one. It SHALL fail when Hugging Face refuses the creation, without creating the repository outside the group. It SHALL NOT change an existing repository's visibility or resource group.
 
 #### Scenario: Collection storage
 - **WHEN** `faire init` runs for a dataset with a `collection` distribution on a Hugging Face repository that does not exist
@@ -136,6 +136,18 @@ When faire first sets up a Hugging Face remote (`init` for `collection` and `acc
 #### Scenario: Existing repository
 - **WHEN** the repository exists and is public
 - **THEN** faire uses it and it stays public
+
+#### Scenario: Resource group
+- **WHEN** the first release runs for a distribution with a `resource_group` and the repository does not exist
+- **THEN** the repository is created, private, in that group
+
+#### Scenario: Existing repository outside the group
+- **WHEN** the repository exists and the distribution sets a `resource_group`
+- **THEN** faire uses it and leaves its group unchanged
+
+#### Scenario: Group refused
+- **WHEN** Hugging Face refuses the creation, for an unknown group, a plan without resource groups or a token without rights in the group
+- **THEN** the release fails with Hugging Face's reason and no repository is created
 
 ### Requirement: LFS references
 After every transfer to a Hugging Face remote, each object faire stored there SHALL be referenced by an LFS pointer on a pushed mirror branch `<branch>-lfs`. Re-running SHALL add nothing when nothing changed.

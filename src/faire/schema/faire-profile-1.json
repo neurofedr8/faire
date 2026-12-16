@@ -130,6 +130,10 @@
           "type": "string",
           "minLength": 1,
           "description": "git-annex preferred-content expression"
+        },
+        "resource_group": {
+          "type": "string",
+          "description": "Hugging Face resource group a created repository is put in; Hugging Face distributions only"
         }
       }
     }

@@ -88,8 +88,12 @@ class _Handler(BaseHTTPRequestHandler):
         bare = self._bare(f"datasets/{body['organization']}/{body['name']}")
         if bare.exists():
             return self._status(409)
+        group = body.get("resourceGroupId")
+        if group and group not in self.server.groups:
+            return self._status(400)  # unknown group, or a plan without resource groups
         create_repository(bare)
         self.server.created.append((bare.name, body["private"]))
+        self.server.group_of[bare.name] = group
         self._status(200)
 
     def do_POST(self):
@@ -151,6 +155,8 @@ def serve(root: Path, token: str | None = None) -> tuple[ThreadingHTTPServer, st
     server.store.mkdir()
     server.token, server.repos = token, root / "repos"
     server.repos.mkdir()
+    server.groups = set()  # the resource groups the organisation has
+    server.group_of = {}  # repository name -> group it was created in
     server.created = []  # (name, private) of the repositories created through the API
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)

@@ -70,6 +70,7 @@ class RemoteSpec:
     url: str
     wanted: str
     stage: str
+    resource_group: str | None = None  # Hugging Face only
 
 
 def slug(text: str) -> str:
@@ -92,7 +93,7 @@ def specs(distributions: Iterable[Distribution], instance: str | None = None) ->
             url = f"{url.rstrip('/')}/{instance}"
         elif instance and kind(url) == "s3":
             url = s3_url_for_instance(url, instance)
-        out.append(RemoteSpec(name, url, dist.wanted, dist.stages[0]))
+        out.append(RemoteSpec(name, url, dist.wanted, dist.stages[0], dist.resource_group))
     return out
 
 
@@ -314,7 +315,7 @@ def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=No
                     ds.config.set(f"remote.{spec.name}.datalad-publish-depends", storage,
                                   scope="local")
             elif k == "hf":
-                ensure_hf_repository(spec.url)
+                ensure_hf_repository(spec.url, spec.resource_group)
                 ds.repo.call_annex(["initremote", spec.name, "type=git-lfs", f"url={spec.url}",
                                     "encryption=none", "autoenable=true"])
                 _fetch_branches(ds, spec.name)
@@ -345,8 +346,9 @@ def authenticate(url: str) -> None:
     os.environ["GIT_CONFIG_COUNT"] = str(count)
 
 
-def ensure_hf_repository(url: str) -> None:
-    """Create the dataset repository at ``url``, private, unless it exists already."""
+def ensure_hf_repository(url: str, resource_group: str | None = None) -> None:
+    """Create the dataset repository at ``url``, private and in ``resource_group`` if given,
+    unless it exists already; an existing repository is left as it is."""
     parts = urlsplit(url)
     api = f"{parts.scheme}://{parts.netloc}/api"
     namespace, name = parts.path.strip("/").split("/")[-2:]
@@ -371,9 +373,13 @@ def ensure_hf_repository(url: str) -> None:
             raise RemoteError(f"cannot reach {url}: {exc.reason}") from exc
 
     if call(f"datasets/{namespace}/{name}") == 404:
-        # 409: created meanwhile
-        call("repos/create", {"type": "dataset", "organization": namespace, "name": name,
-                              "private": True})
+        body = {"type": "dataset", "organization": namespace, "name": name, "private": True}
+        if resource_group:
+            body["resourceGroupId"] = resource_group
+        call("repos/create", body)  # 409: created meanwhile
+    elif resource_group:
+        logger.info("%s exists: left as it is, not moved to resource group %s",
+                    url, resource_group)
 
 
 def _fetch_branches(ds: Dataset, name: str) -> None:

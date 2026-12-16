@@ -19,6 +19,7 @@ ROOT = "."  # path of the study superdataset
 DATALAD_ANNEX = "datalad-annex::"
 AWS_HOST = "s3.amazonaws.com"  # git-annex's default S3 host
 HF_URL = re.compile(r"https://huggingface\.co/datasets/[\w.-]+/[\w.-]+(?<!\.git)")
+HF_RESOURCE_GROUP = re.compile(r"[0-9a-f]{24}")
 
 
 def annex_parameters(url: str) -> dict[str, str] | None:
@@ -73,6 +74,7 @@ class Distribution:
     stages: tuple[str, ...]  # one stage or several, kept in lifecycle order
     wanted: str
     access_url: str
+    resource_group: str | None = None  # Hugging Face only
 
     def __post_init__(self) -> None:
         given = (self.stages,) if isinstance(self.stages, str) else self.stages
@@ -136,7 +138,7 @@ class Plan:
                 distributions=tuple(
                     Distribution(
                         dist["title"], dist["faire"]["stage"], dist["faire"]["wanted"],
-                        dist["access_url"],
+                        dist["access_url"], dist["faire"].get("resource_group"),
                     )
                     for dist in d.get("distribution", [])
                 ),

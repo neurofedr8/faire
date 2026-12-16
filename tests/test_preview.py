@@ -93,6 +93,34 @@ def test_preview_follows_source_sessions(study):
     assert head(platform, QC, branch) is None
 
 
+def test_report_reaches_the_source_session(study, tmp_path):
+    from datalad.api import clone
+
+    from faire import reports as R
+
+    proj, platform, ci = study
+    qc_repo = platform.get_repository(f"{GROUP}/{QC}")
+    branch = f"convert/{S1}"
+    scan(proj, ci, "01", {"scan.dat": b"mri 01"})
+    [source_pr] = [p for p in platform.open_pull_requests(
+        platform.get_repository(f"{GROUP}/rawdata")) if p.source == branch]
+    ds = clone(source=qc_repo.url, path=str(tmp_path / "qc"), result_renderer="disabled")
+    ds.repo.call_git(["checkout", "-q", branch])
+    found = R.source_pull_requests(ds, branch, platform, qc_repo)
+    assert [(r.path, n) for r, n in found] == [(f"{GROUP}/rawdata", source_pr.number)]
+    # after the source session merged and went, there is none: the report stays on the preview
+    ci.mark_missing("rawdata", branch, "physio")
+    ci.merge("rawdata", branch, "dev")
+    assert R.source_pull_requests(ds, branch, platform, qc_repo) == []
+    # a platform that refuses is not an error
+    class Refusing(type(platform)):
+        def get_repository(self, path):
+            raise RuntimeError("403")
+    refusing = Refusing.__new__(Refusing)
+    refusing.__dict__.update(platform.__dict__)
+    assert R.source_pull_requests(ds, branch, refusing, qc_repo) == []
+
+
 def test_preview_kept_while_dev_moves_then_abandoned(study):
     proj, platform, ci = study
     qc_repo = platform.get_repository(f"{GROUP}/{QC}")

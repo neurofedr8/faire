@@ -10,6 +10,8 @@ its latest outcome and links to its ``faire-report`` files among the job's artif
 from __future__ import annotations
 
 import glob
+import logging
+import os
 import random
 import re
 import time
@@ -21,6 +23,8 @@ from datalad.api import Dataset
 from faire.platform import Platform, Repository
 from faire.rules import Artifacts, expand, load
 from faire.state import parse_label, sample_of
+
+logger = logging.getLogger(__name__)
 
 MARKER = "<!-- faire:reports -->"
 HEADER = f"{MARKER}\n**Reports** (latest run of each rule and check)\n"
@@ -60,8 +64,23 @@ def unlock(ds: Dataset, artifacts: Artifacts) -> None:
         ds.unlock(paths, on_failure="ignore", result_renderer="disabled")
 
 
+def artifacts_base(job_url: str) -> str:
+    """Where the job's artifacts are served: on GitLab Pages when the runner provides its
+    domain (``<protocol>://<CI_PAGES_DOMAIN>/<group>/-/<rest of the project path>/-/jobs/<id>/
+    artifacts``, the root group set apart by a ``-``), else
+    from the job page (``<job url>/artifacts/file``)."""
+    domain, path, job = (os.environ.get(k) for k in
+                         ("CI_PAGES_DOMAIN", "CI_PROJECT_PATH", "CI_JOB_ID"))
+    if domain and path and job:
+        protocol = os.environ.get("CI_SERVER_PROTOCOL", "https")
+        group, _, rest = path.partition("/")
+        return f"{protocol}://{domain}/{group}/-/{rest}/-/jobs/{job}/artifacts"
+    return f"{job_url}/artifacts/file"
+
+
 def line(entry: str, outcome: str, job_url: str, reports: list[str]) -> str:
-    links = ", ".join(f"[{p}]({job_url}/artifacts/file/{quote(p)})" for p in reports)
+    base = artifacts_base(job_url)
+    links = ", ".join(f"[{p}]({base}/{quote(p)})" for p in reports)
     return f"- **{entry}**: {outcome}" + (f": {links}" if links else ": no report")
 
 
@@ -109,6 +128,45 @@ def record(platform: Platform, repo: Repository, number: int, entry: str, text: 
     raise ReportError(f"could not record the {entry} report line on pull request {number}")
 
 
+def source_pull_requests(ds: Dataset, branch: str, platform: Platform,
+                         repo: Repository) -> list[tuple[Repository, int]]:
+    """For a preview session, the open pull requests of the source sessions it follows: the
+    source's branch of the same name, whose head the preview's pointer is at. Best effort: what
+    cannot be found or reached is left out."""
+    from faire import layout
+    from faire.lifecycle import _source, is_preview, sources, tree
+    from faire.project import dataset_plan
+    from faire.tasks import downstream_paths
+
+    try:
+        if not is_preview(ds):
+            return []
+        plan, unit = dataset_plan(ds)
+        pointers = tree(ds, "HEAD")
+        found = []
+        for ident, paths in sources(ds).items():
+            source = plan.datasets.get(ident)
+            if source is None or source.instruments:  # streams have no session pull requests
+                continue
+            for path in paths:
+                head = _source(ds, path, fetch=True).repo.call_git(
+                    ["for-each-ref", "--format=%(objectname)",
+                     f"refs/remotes/origin/{branch}"]).strip()
+                if not head or head != pointers.get(path, ("", ""))[1]:
+                    continue
+                [where] = downstream_paths(repo.path, unit.logical,
+                                           [layout.logical_path(source)])
+                target = platform.get_repository(where)
+                if target:
+                    found += [(target, pr.number)
+                              for pr in platform.open_pull_requests(target)
+                              if pr.source == branch]
+        return found
+    except Exception as exc:  # reports must not fail a job for want of a source's pull request
+        logger.warning("source session of %s not found: %s", branch, exc)
+        return []
+
+
 def report(ds: Dataset, kind: str, ident: str, outcome: str, job_url: str,
            platform: Platform | None, repo: Repository | None) -> list[str]:
     """After a task (``rule:sample``) or check job: unlock its artifacts and record its line."""
@@ -128,8 +186,19 @@ def report(ds: Dataset, kind: str, ident: str, outcome: str, job_url: str,
     if platform is None or repo is None:
         return out + ["no platform: reports not linked"]
     prs = [pr for pr in platform.open_pull_requests(repo) if pr.source == branch]
-    if not prs:
-        return out + [f"no open pull request for {branch}: reports not linked"]
     reports = matches(ds, expanded.reports)
-    record(platform, repo, prs[0].number, name, line(name, outcome, job_url, reports))
-    return out + [f"linked {len(reports)} reports on pull request {prs[0].number}"]
+    if prs:
+        record(platform, repo, prs[0].number, name, line(name, outcome, job_url, reports))
+        out.append(f"linked {len(reports)} reports on pull request {prs[0].number}")
+    else:
+        out.append(f"no open pull request for {branch}: reports not linked")
+    from faire.project import DATASET_ID
+
+    for target, number in source_pull_requests(ds, branch, platform, repo):
+        entry = f"preview {ds.config.get(DATASET_ID)}: {name}"
+        try:
+            record(platform, target, number, entry, line(entry, outcome, job_url, reports))
+            out.append(f"linked {len(reports)} reports on pull request {number} of {target.path}")
+        except Exception as exc:  # the source's pull request is a courtesy
+            logger.warning("could not report on %s!%s: %s", target.path, number, exc)
+    return out
