@@ -1,9 +1,12 @@
+import shutil
 from pathlib import Path
 
 import pytest
 import yaml
 from click.testing import CliRunner
 from datalad.api import Dataset, clone
+from datalad.support.annexrepo import AnnexRepo
+from datalad.support.gitrepo import GitRepo
 
 from conftest import (
     DERIVED_TEMPLATE,
@@ -347,3 +350,51 @@ def test_plan_metadata_applied_at_creation(env):
     assert report.differences == []
     assert (root / "README.md").read_text() == "Contact: x\n"
     assert (root / ".faire" / "dmp.json").read_bytes() == proj.dmp_file.read_bytes()
+
+
+def test_dataset_without_annex(created, env):
+    doc, proj, _ = created
+    path = proj.path("rawdata")
+    # a datalad dataset that never had git-annex: no annex directory, no git-annex branch
+    repo = Dataset(path).repo
+    for ref in repo.call_git(["for-each-ref", "--format=%(refname)"]).split():
+        if ref.endswith("/git-annex"):
+            repo.call_git(["update-ref", "-d", ref])
+    shutil.rmtree(path / ".git" / "annex")
+    GitRepo._unique_instances.clear()  # datalad caches the repository class by path
+    AnnexRepo._unique_instances.clear()
+    assert not hasattr(Dataset(path).repo, "get_special_remotes")
+    _, report = run(env, doc, dry_run=True)
+    assert report.actions[0] == "initialize git-annex in bids"  # before the remotes' settings
+    assert report.differences == ["bids: git-annex is not initialized"]
+    assert not hasattr(Dataset(path).repo, "get_special_remotes")  # a dry run changes nothing
+    _, report = run(env, doc)
+    assert hasattr(Dataset(path).repo, "get_special_remotes")
+    _, again = run(env, doc)
+    assert again.actions == again.differences == []
+
+
+def test_failed_creation_removes_what_it_created(env, monkeypatch):
+    def fail(self, unit, ds):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(P.Project, "_write_dmp", fail)
+    with pytest.raises(RuntimeError, match="boom"):
+        run(env, env.doc())
+    assert not (env.root / "work" / UNITS[0]).exists()
+    monkeypatch.undo()
+    _, report = run(env, env.doc())  # the next run starts clean
+    assert report.differences == []
+
+
+def test_failed_creation_keeps_existing_directory(env, monkeypatch):
+    first = env.root / "work" / UNITS[0]
+    first.mkdir(parents=True)  # empty: init may create the dataset in it, but must not delete it
+
+    def fail(self, unit, ds):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(P.Project, "_write_dmp", fail)
+    with pytest.raises(RuntimeError, match="boom"):
+        run(env, env.doc())
+    assert first.is_dir()

@@ -181,12 +181,14 @@ class Project:
         template = unit.dataset.template
         path = self.path(unit)
         branches = _branches(unit)
-        with tempfile.TemporaryDirectory() as tmp:
-            rendered = Path(tmp) / "rendered"
-            templates.render(template, rendered, templates.context(unit))  # fails before creating
-            # fake dates must hold from the first commit, so they are enabled at creation
-            ds = create(path=str(path), fake_dates=templates.fake_dates(rendered), **_quiet())
-            try:
+        existed = path.exists()  # a failure removes only what this call created
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                rendered = Path(tmp) / "rendered"
+                # a rendering failure comes before anything is created
+                templates.render(template, rendered, templates.context(unit))
+                # fake dates must hold from the first commit, so they are enabled at creation
+                ds = create(path=str(path), fake_dates=templates.fake_dates(rendered), **_quiet())
                 ds.repo.call_git(["branch", "-M", branches[0]])
                 templates.merge(ds, rendered)
                 ds.config.set(DATASET_ID, unit.dataset.id, scope="branch", reload=False)
@@ -198,22 +200,23 @@ class Project:
                 ds.save(message=f"faire: render {template.repository} at {template.version}",
                         **_quiet())
                 self._install_collections(ds, unit)
-            except Exception:
+            for sub, src in layout.source_links(self.plan, unit.dataset):
+                self._install_source(ds, unit, sub, src)
+            if unit.is_superdataset:
+                self._populate_superdataset(ds)
+            self._write_dmp(unit, ds)
+            for spec in self._remote_specs(unit):
+                remotes.create(ds, spec)
+            for branch in branches[1:]:
+                ds.repo.call_git(["branch", branch, branches[0]])
+            if self.platform:
+                self._publish(unit, ds, branches)
+            else:  # the working dataset is the repository others clone from and push to
+                ds.config.set("receive.denyCurrentBranch", "updateInstead", scope="local")
+        except Exception:
+            if not existed:
                 shutil.rmtree(path, ignore_errors=True)
-                raise
-        for sub, src in layout.source_links(self.plan, unit.dataset):
-            self._install_source(ds, unit, sub, src)
-        if unit.is_superdataset:
-            self._populate_superdataset(ds)
-        self._write_dmp(unit, ds)
-        for spec in self._remote_specs(unit):
-            remotes.create(ds, spec)
-        for branch in branches[1:]:
-            ds.repo.call_git(["branch", branch, branches[0]])
-        if self.platform:
-            self._publish(unit, ds, branches)
-        else:  # the working dataset is the repository others clone from and push to
-            ds.config.set("receive.denyCurrentBranch", "updateInstead", scope="local")
+            raise
 
     def _install_collections(self, ds: Dataset, unit: Unit) -> None:
         cols = containers.collections(ds)
@@ -311,6 +314,10 @@ class Project:
                 report.differences.append(
                     f"{label}: template data {key!r} is {answers.get(key)!r}, plan says {value!r}"
                 )
+        if not hasattr(ds.repo, "get_special_remotes"):  # a git repository without git-annex
+            report.differences.append(f"{label}: git-annex is not initialized")
+            todo.append((f"initialize git-annex in {label}",
+                         partial(ds.repo.call_git, ["annex", "init"])))
         self._reconcile_sources(unit, ds, report, todo)
         for spec in self._remote_specs(unit):
             state = remotes.status(ds, spec)

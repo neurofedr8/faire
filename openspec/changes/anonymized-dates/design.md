@@ -17,7 +17,8 @@
 - **Shift by days, keep the time of day**: `1800-01-01 + (date - origin date)`. `n/a` entries stay. A session before the origin yields dates before 1800.
 - **The rule is a secondary rule** (`faire-sourcedata = .`) after `heudiconv`, like the defacing; rewrite in place, `git annex add` the file, then remove the tag.
 - **Other rules that add rows to `scans.tsv` run before it** (`faire-after`).
-- **Idempotent**: rerunning on the same session finds its own earliest version and gives the same dates.
+- **Idempotent**: a file whose dates are all before 1900 counts as anonymized (real scans are later); the tool then takes the latest version in history that holds real dates, so a rerun gives the same dates and rows added by other rules are kept.
+- **Fields holding a date** (read on a real converted session, task 1.1): only `acq_time` in `scans.tsv` (`YYYY-MM-DDThh:mm:ss.ffffff`). The sidecars hold the time of day only (`AcquisitionTime`, `hh:mm:ss.ffffff`), no date, so the scope stays `scans.tsv`. `sessions.tsv` holds the session id and the age, `participants.tsv` no date. Sidecars written by other scanners or converter versions (`AcquisitionDateTime`) are not covered by this check.
 
 ## Risks / Trade-offs
 

@@ -403,6 +403,7 @@ class Indexer:
                 if target not in remotes.special_names(ds):
                     raise IndexingError(f"remote {spec.name} is missing; run `faire init`")
                 ds.repo.enable_remote(target)
+            remotes.verify(ds, target)  # enabling leaves it unverified
             remotes.enforce_wanted(ds, spec)
             try:
                 res = ds.push(to=target, data="auto-if-wanted", on_failure="ignore",
@@ -482,6 +483,7 @@ def _push_history(ds: Dataset, remote: str = "origin") -> None:
     first: content pushes may have recorded locations there meanwhile."""
     ds.repo.call_git(["fetch", "-q", remote])
     ds.repo.call_annex(["merge"])
+    remotes.verify_all(ds)  # a merge may bring a changed remote configuration
     ds.repo.call_git(["push", "-q", remote, BRANCH, "git-annex"])
 
 

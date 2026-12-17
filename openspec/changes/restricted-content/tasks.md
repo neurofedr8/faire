@@ -8,7 +8,7 @@
 ## 2. Tools (container collection)
 
 - [x] 2.1 Make the heudiconv conversion tag anatomical images and fail if it cannot; verify in its container that git-annex runs and the tags are set
-- [ ] 2.2 Make the defacing remove the tag only from images it defaced, after adding them; verify an undefaced input keeps its tag, and that its reports show no face or are not published
+- [x] 2.2 Make the defacing remove the tag only from images it defaced, after adding them; verify an undefaced input keeps its tag, and that its reports show no face or are not published
 
 ## 3. faire-bids (separate repository)
 

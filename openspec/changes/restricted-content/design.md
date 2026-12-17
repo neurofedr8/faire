@@ -28,5 +28,4 @@ A dataset may have two `collection` distributions at different locations; `faire
 - [An untagged undefaced image goes to the open store] → the conversion tags every output that can show a face (anat; check fmap); task 3.1 checks the open store.
 - [An image the defacing skips stays tagged] → it stays out of the open store; jobs needing it fail visibly.
 - [Defacing reports may show faces and are uploaded as CI artifacts] → task 2.2 checks them.
-- [`scans.tsv` is tagged by `heudiconv` and stays restricted, so derivative rules that read the whole session folder cannot get it] → until its dates are anonymized and the tag lifted (a separate change), narrow their inputs.
 - [Existing studies keep undefaced content in their only store] → documented; not migrated.
