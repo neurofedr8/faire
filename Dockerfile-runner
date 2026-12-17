@@ -1,0 +1,58 @@
+# syntax=docker/dockerfile:1
+# faire + apptainer + gitlab-runner, with the apptainer custom executor. x86_64 only.
+# Build from the repository root: docker build -f Dockerfile-runner -t faire-runner .
+
+ARG BASE_IMAGE=rockylinux:9-minimal
+
+FROM ${BASE_IMAGE}
+
+# apptainer, gocryptfs and p7zip come from EPEL (fuse2fs is not packaged for EL9); EL9's python3 (3.9) is too old for faire.
+# curl is provided by the base image's curl-minimal. tzdata is reinstalled because minimal images
+# can ship it without its files, and apptainer binds /etc/localtime into every container.
+RUN microdnf install -y epel-release \
+ && microdnf install -y \
+    apptainer ca-certificates fuse-overlayfs gocryptfs libseccomp squashfs-tools \
+    python3.12 git git-lfs openssh-clients bzip2 jq p7zip p7zip-plugins tzdata \
+    findutils gzip hostname procps-ng tar util-linux which \
+ && microdnf reinstall -y tzdata \
+ && microdnf clean all \
+ && ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+
+# The standalone build bundles its libraries: git-annex is not packaged for EL9, and its PyPI wheel
+# needs glibc >= 2.35 (EL9 has 2.34).
+RUN curl -fsSL -o /tmp/git-annex.tar.gz \
+    https://downloads.kitenet.net/git-annex/linux/current/git-annex-standalone-amd64.tar.gz \
+ && tar -xzf /tmp/git-annex.tar.gz -C /opt \
+ && rm /tmp/git-annex.tar.gz \
+ && for bin in git-annex git-annex-shell git-remote-annex git-remote-tor-annex; do \
+      ln -s /opt/git-annex.linux/$bin /usr/local/bin/$bin || exit 1; \
+    done
+
+RUN git lfs install --system --skip-repo
+
+# faire lives in its own virtualenv
+ENV PATH=/opt/faire/bin:$PATH
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY . /src/faire
+RUN uv venv /opt/faire --python /usr/bin/python3.12 \
+ && uv pip install --no-cache --python /opt/faire/bin/python /src/faire \
+ && rm -rf /src/faire
+
+# faire's merge drivers, for merges run by hand in the container too
+RUN git config --system merge.faire-tsv.driver "faire merge-driver tsv %O %A %B %P" \
+ && git config --system merge.faire-json.driver "faire merge-driver json %O %A %B %P"
+
+RUN curl -fsSL --output /usr/local/bin/gitlab-runner https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-linux-amd64 \
+ && chmod +x /usr/local/bin/gitlab-runner
+
+RUN git clone https://github.com/bpinsard/gitlab-ci-custom-executor-slurm-enroot_apptainer.git /opt/apptainer-runner
+
+# fail the build if any of the tools does not run on this base
+RUN faire --help >/dev/null \
+ && apptainer --version \
+ && gitlab-runner --version \
+ && git-annex version >/dev/null \
+ && git lfs version
+
+ENTRYPOINT ["faire"]
+CMD ["--help"]
