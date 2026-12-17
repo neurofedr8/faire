@@ -308,6 +308,10 @@ def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=No
                 # forges carry git only: annexed content needs a storage distribution
                 ds.config.set(f"remote.{spec.name}.annex-ignore", "true", scope="local")
             elif k == "s3":
+                # a release always has its history at the URL itself: a storage-only remote
+                # created there at init would own that prefix (its ``annex-uuid``) and make
+                # datalad-next's remote helper fail to initialise its own
+                storage_only = storage_only and spec.stage != "release"
                 if storage_only:
                     storage, storage_url = spec.name, spec.url
                 else:

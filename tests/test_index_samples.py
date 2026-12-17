@@ -61,6 +61,9 @@ def fresh_clone(source: str, path: Path) -> Dataset:
     """A clone getting annexed content only from its special remotes."""
     ds = clone(source=source, path=str(path), result_renderer="disabled")
     ds.config.set("remote.origin.annex-ignore", "true", scope="local")
+    for name in sorted(remotes.special_names(ds) - set(ds.repo.get_remotes())):
+        if name and name.startswith(remotes.STAGE_PREFIXES):
+            ds.repo.enable_remote(name)
     remotes.verify_all(ds)
     return ds
 
