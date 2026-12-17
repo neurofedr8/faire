@@ -97,6 +97,7 @@ def test_accepted_is_content_only(setup):
     assert not ds.config.get("remote.accepted-lab-s3.url")
 
 
+@pytest.mark.xdist_group(name="serial")
 def test_release_clones_from_s3_alone(setup, tmp_path):
     _, plan, _, ds = setup
     sync(plan, ds, "release", ["dev:refs/heads/main"])

@@ -32,4 +32,4 @@ jobs:
           FAIRE_TEST_S3_PORT: "80"
           AWS_ACCESS_KEY_ID: faire
           AWS_SECRET_ACCESS_KEY: faire-test-secret
-        run: .venv/bin/pytest -q
+        run: .venv/bin/pytest -q --dist loadgroup
