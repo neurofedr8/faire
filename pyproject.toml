@@ -16,11 +16,11 @@ dependencies = [
   "copier>=9.19.1",
   "jsonschema>=4.26.0",
   "python-gitlab>=8.6.0",
-  "pyyaml>=6.0.4",
+  "pyyaml>=6.0.5",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0", "pytest-xdist>=3.8.0", "ruff>=0.17.6"]
+dev = ["pytest>=9.2.0", "pytest-xdist>=3.9.0", "ruff>=0.17.7"]
 
 [project.scripts]
 faire = "faire.cli:main"
