@@ -198,6 +198,36 @@ def test_dry_run(tmp_path, template, platform):
     assert "keeps the token of runner git" in result.output and not result.output.count("would")
 
 
+VARIABLES = "COMMAND_OPTIONS_SBATCH: {{ '--mem 2G' | tojson }}\n"
+
+
+def test_group_variable_created_not_overwritten(tmp_path, platform):
+    tpl = git_template(tmp_path / "tpl", {
+        "copier.yml": COPIER, "runners/runners.yml.jinja": SPECS,
+        "runners/config.toml.jinja": CONFIG, "runners/group-variables.yml.jinja": VARIABLES})
+    dry = run(tpl, tmp_path / "a", "--dry-run")
+    assert "would set group variable COMMAND_OPTIONS_SBATCH" in dry.output
+    assert not platform.group_variables
+    result = run(tpl, tmp_path / "a")
+    assert result.exit_code == 0, result.output
+    assert platform.group_variables == {"COMMAND_OPTIONS_SBATCH": "--mem 2G"}
+    platform.group_variables["COMMAND_OPTIONS_SBATCH"] = "--partition x"
+    again = run(tpl, tmp_path / "a")
+    assert "keeps group variable COMMAND_OPTIONS_SBATCH (differs" in again.output
+    assert platform.group_variables["COMMAND_OPTIONS_SBATCH"] == "--partition x"
+
+
+def test_group_variable_without_platform(tmp_path, monkeypatch):
+    tpl = git_template(tmp_path / "tpl", {
+        "copier.yml": COPIER, "runners/runners.yml.jinja": SPECS,
+        "runners/config.toml.jinja": CONFIG, "runners/group-variables.yml.jinja": VARIABLES})
+    monkeypatch.setenv("FAIRE_RUNNER_TOKEN_GIT", "t1")
+    monkeypatch.setenv("FAIRE_RUNNER_TOKEN_DATA", "t2")
+    result = CliRunner().invoke(main, ["runners", tpl, str(tmp_path / "o"), "--defaults"])
+    assert result.exit_code == 0, result.output
+    assert "no platform: set the group variable COMMAND_OPTIONS_SBATCH" in result.output
+
+
 def test_platform_adapter_fake(tmp_path):
     fake = FakePlatform(tmp_path)
     spec = RunnerSpec("d", ("t",))
@@ -240,6 +270,18 @@ def test_gitlab_runner_calls():
         "run_untagged": False, "access_level": "ref_protected"})]
     assert gl.reset_runner_token("4") == "glrt-new"
     assert http.calls[-1][0] == "/runners/4/reset_authentication_token"
+
+
+def test_gitlab_group_variables():
+    created = []
+    group = SimpleNamespace(variables=SimpleNamespace(
+        list=lambda **kw: [SimpleNamespace(key="A", value="1")],
+        create=created.append))
+    http = SimpleNamespace(groups=SimpleNamespace(get=lambda path: group))
+    gl = gitlab(http)
+    assert gl.get_group_variables() == {"A": "1"}
+    gl.set_group_variable("B", "2")
+    assert created == [{"key": "B", "value": "2"}]
 
 
 def test_gitlab_runner_maximum_timeout():

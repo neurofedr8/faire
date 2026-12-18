@@ -41,6 +41,7 @@ class FakePlatform(Platform):
         self.repos: dict[str, FakeRepo] = {}
         self.pipelines: list[tuple[str, str, dict[str, str]]] = []
         self.runners: dict[str, tuple[RunnerSpec, str]] = {}  # id -> spec, token
+        self.group_variables: dict[str, str] = {}
         self.runners_allowed = True  # False: the token may not create or reset runners
 
     def get_repository(self, path: str) -> Repository | None:
@@ -164,6 +165,15 @@ class FakePlatform(Platform):
     def approve(self, repo: Repository, number: int, user: str) -> None:
         """What a reviewer does on the platform."""
         self.entry(repo).approved.setdefault(number, []).append(user)
+
+    def get_group_variables(self) -> dict[str, str]:
+        return dict(self.group_variables)
+
+    def set_group_variable(self, key: str, value: str) -> None:
+        if not self.runners_allowed:
+            raise PlatformError(f"fake: not allowed to set the variable {key}: needs the Owner "
+                                "role on the group")
+        self.group_variables[key] = value
 
     def find_runner(self, description: str) -> str | None:
         return next((i for i, (s, _) in self.runners.items() if s.description == description),

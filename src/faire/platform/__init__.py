@@ -145,6 +145,14 @@ class Platform(ABC):
         """Replace the runner's authentication token; return the new one."""
         raise PlatformError(f"{self.name} does not provision runners")
 
+    def get_group_variables(self) -> dict[str, str]:
+        """CI variables of the root group."""
+        raise PlatformError(f"{self.name} does not manage group variables")
+
+    def set_group_variable(self, key: str, value: str) -> None:
+        """Create the CI variable ``key`` of the root group (unprotected, not masked)."""
+        raise PlatformError(f"{self.name} does not manage group variables")
+
     @abstractmethod
     def start_pipeline(self, repo: Repository, ref: str, variables: dict[str, str]) -> str:
         """Start a pipeline on ``ref``; return its identifier."""
