@@ -391,3 +391,28 @@ def test_entry_timeout(monkeypatch):
     monkeypatch.setattr(rules, "entries", lambda ds: {"bad": {**entry, "faire-timeout": ("soon",)}})
     with pytest.raises(rules.RuleError, match="bad: faire-timeout: 'soon'"):
         rules.load(None)
+
+
+def test_sbatch_of_rendered_jobs():
+    pipe = T.Pipeline(
+        tasks=[T.Task("a:s", "a", "s", timeout="2h", sbatch="--mem 8G", remotes="x"),
+               T.Task("b:s", "b", "s", timeout="2h", sbatch="--time=30 --mem 8G"),
+               T.Task("c:s", "c", "s", timeout="2h")],
+        checks=[Check("v", True, ("collection",), "", sbatch="-c 4")])
+    jobs = yaml.safe_load(T.render_gitlab(pipe))
+    a = jobs["task-a-s"]["variables"]
+    assert a["COMMAND_OPTIONS_SBATCH"] == "--mem 8G -t 120" and a["JOB_TIME_SEC"] == "7200"
+    assert a[remotes.ENABLE_ENV] == "x"
+    assert jobs["task-b-s"]["variables"]["COMMAND_OPTIONS_SBATCH"] == "--time=30 --mem 8G"
+    assert "variables" not in jobs["task-c-s"]
+    assert jobs["check-v"]["variables"] == {"COMMAND_OPTIONS_SBATCH": "-c 4"}
+
+
+def test_entry_sbatch(monkeypatch):
+    from faire import rules
+
+    entry = {"faire-sourcedata": ("src",), "faire-cmd": "x"}
+    monkeypatch.setattr(rules, "entries", lambda ds: {
+        "big": {**entry, "faire-sbatch": ("--mem 8G",)}, "plain": entry})
+    found, _ = rules.load(None)
+    assert found["big"].sbatch == "--mem 8G" and found["plain"].sbatch is None

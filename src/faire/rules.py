@@ -57,6 +57,7 @@ class Rule:
     artifacts: Artifacts = Artifacts()
     remotes: str | None = None  # FAIRE_ENABLE_REMOTES of its job
     timeout: str | None = None  # CI timeout of its job, as ``14h``
+    sbatch: str | None = None  # Slurm options of its job (GitLab custom executor)
 
     @property
     def primary(self) -> bool:
@@ -77,6 +78,7 @@ class Check:
     after: tuple[str, ...] = ()  # checks that must pass first, else this one does not run
     remotes: str | None = None  # FAIRE_ENABLE_REMOTES of its job
     timeout: str | None = None  # CI timeout of its job, as ``14h``
+    sbatch: str | None = None  # Slurm options of its job (GitLab custom executor)
 
 
 @dataclass(frozen=True)
@@ -98,13 +100,14 @@ def load(ds: Dataset) -> tuple[dict[str, Rule], dict[str, Check]]:
                                  _one(props, "faire-cmd", ""), _all(props, "faire-input"),
                                  _one(props, "faire-runner"), _all(props, "faire-config"),
                                  _artifacts(name, props), _all(props, "faire-after"),
-                                 _remotes(props), _timeout(name, props))
+                                 _remotes(props), _timeout(name, props),
+                                 _one(props, "faire-sbatch"))
         elif "faire-sourcedata" in props:
             rules[name] = Rule(name, _all(props, "faire-sourcedata"), _all(props, "faire-input"),
                                _all(props, "faire-output"), _one(props, "faire-cmd", ""),
                                _all(props, "faire-after"), _one(props, "faire-runner"),
                                _artifacts(name, props), _remotes(props),
-                               _timeout(name, props))
+                               _timeout(name, props), _one(props, "faire-sbatch"))
     for rule in rules.values():
         unknown = [a for a in rule.after if a not in rules]
         if unknown:

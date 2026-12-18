@@ -73,6 +73,7 @@ class Task:
     runner: str | None = None
     remotes: str | None = None
     timeout: str | None = None
+    sbatch: str | None = None
 
 
 def active_branch(ds: Dataset) -> str:
@@ -117,7 +118,7 @@ def plan(ds: Dataset, branch: str | None = None) -> list[Task]:
             rule = rules[name]
             tasks.append(Task(f"{name}:{label}", name, label,
                               tuple(f"{a}:{label}" for a in rule.after if a in planned),
-                              rule.runner, rule.remotes, rule.timeout))
+                              rule.runner, rule.remotes, rule.timeout, rule.sbatch))
         done |= set(ready)
     return tasks
 
@@ -594,6 +595,22 @@ def downstream_paths(project_path: str, own: str, targets: list[str]) -> tuple[s
                  for t in targets)
 
 
+def _job_env(remotes_: str | None, sbatch: str | None, timeout: str | None) -> dict[str, str]:
+    """CI variables of a GitLab job: its remotes and the Slurm options read by the custom
+    executor (``COMMAND_OPTIONS_SBATCH``, with ``-t`` from the timeout unless given, and
+    ``JOB_TIME_SEC``, which the executor needs to reuse an allocation)."""
+    env = {} if remotes_ is None else {remotes.ENABLE_ENV: remotes_}
+    if sbatch:
+        options = sbatch.strip()
+        if timeout:
+            minutes = timeout_minutes(timeout)
+            if not re.search(r"(?:^|\s)(?:-t|--time)(?:[\s=]|\d|$)", options):
+                options += f" -t {minutes}"
+            env["JOB_TIME_SEC"] = str(minutes * 60)
+        env["COMMAND_OPTIONS_SBATCH"] = options
+    return env
+
+
 def render_gitlab(p: Pipeline) -> str:
     """A GitLab child pipeline. Task pushes skip CI; ``status`` ends the wave and starts the
     next one when the branch moved. Checks and manual waiver jobs run on a settled branch."""
@@ -619,8 +636,9 @@ def render_gitlab(p: Pipeline) -> str:
                      "needs": [_job("task-", a) for a in t.after]}
         if t.runner:
             job["tags"] = [t.runner]
-        if t.remotes is not None:
-            job["variables"] = {remotes.ENABLE_ENV: t.remotes}
+        env = _job_env(t.remotes, t.sbatch, t.timeout)
+        if env:
+            job["variables"] = env
         if t.timeout:
             job["timeout"] = t.timeout
         jobs[_job("task-", t.id)] = job
@@ -633,8 +651,9 @@ def render_gitlab(p: Pipeline) -> str:
         job = {"stage": "checks", "script": [f"faire test --stage {p.stage} --check '{c.name}'"],
                "needs": [_job("check-", a) for a in c.after if a in planned],
                "allow_failure": not c.blocking}
-        if c.remotes is not None:
-            job["variables"] = {remotes.ENABLE_ENV: c.remotes}
+        env = _job_env(c.remotes, c.sbatch, c.timeout)
+        if env:
+            job["variables"] = env
         if c.timeout:
             job["timeout"] = c.timeout
         if c.runner:
