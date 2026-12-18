@@ -1,0 +1,2 @@
+# this repository keeps everything in git; the templates are read from a plain checkout (CI has no annex content)
+* annex.largefiles=nothing

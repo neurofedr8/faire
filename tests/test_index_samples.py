@@ -129,6 +129,8 @@ def test_same_sample_again(study, tmp_path):
 
 
 def test_layout_mismatch(study, tmp_path):
+    indexer(study, subdatasets=True).index(  # a sample in a subdataset
+        received(tmp_path / "in0", ("sub-09_ses-a", "PrismaFit16001")))
     src = received(tmp_path / "in", ("sub-03_ses-a", "PrismaFit16001"))
     indexer(study).index(src)  # files in the instance
     before = instance(study).repo.get_hexsha()
@@ -137,7 +139,7 @@ def test_layout_mismatch(study, tmp_path):
         indexer(study, subdatasets=True).index(src)
     with pytest.raises(IndexingError, match="sample subdataset"):
         indexer(study, subdatasets=False).index(
-            received(tmp_path / "in2", ("sub-01_ses-a", "PrismaFit16001")))
+            received(tmp_path / "in2", ("sub-09_ses-a", "PrismaFit16001")))
     assert instance(study).repo.get_hexsha() == before
 
 
