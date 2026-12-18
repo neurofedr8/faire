@@ -3,7 +3,9 @@
 How a remote is created follows from the URL:
 
 - ``ria+…``: a RIA store; for ``collection``/``accepted`` only its storage part is created,
-  git history lives on the platform. Repositories are located in the store by dataset id.
+  git history lives on the platform, and ``faire sync`` also pushes a copy to a git-only
+  ``<name>-git`` sibling in the store (:func:`history_mirror`).
+  Repositories are located in the store by dataset id.
 - a local path, ``file://``, ``ssh://`` or ``host:path``: a plain sibling. A stream's URL is
   shared by its instances, so each instance gets ``<url>/<instance>``.
 - ``datalad-annex::?type=S3&…``: an S3 bucket (git-annex S3 parameters). Early stages get a
@@ -267,6 +269,25 @@ def enable_wanted(ds: Dataset) -> dict[str, str]:
             "cannot enable the remotes of FAIRE_ENABLE_REMOTES in {}: {}".format(
                 ds.path, "; ".join(f"{n}: {r}" for n, r in failed.items())))
     return failed
+
+
+HISTORY_SUFFIX = "-git"
+
+
+def history_mirror(ds: Dataset, spec: RemoteSpec, alias: str | None = None) -> str | None:
+    """Name of the git-only sibling keeping a copy of the history in the RIA store of ``spec``,
+    created if missing. The platform stays the source of truth: this is redundancy for when it
+    is down. Stores that already receive history (``release``) and other kinds give ``None``."""
+    if kind(spec.url) != "ria" or spec.name not in {*ds.repo.get_remotes(), *special_names(ds)}:
+        return None
+    if spec.stage == "release" or f"{spec.name}-storage" in ds.repo.get_remotes():
+        return None  # its git sibling already is the history
+    name = spec.name + HISTORY_SUFFIX
+    if name not in ds.repo.get_remotes():
+        ds.create_sibling_ria(spec.url, name=name, new_store_ok=True, existing="reconfigure",
+                              storage_sibling=False, alias=alias, result_renderer="disabled")
+        ds.config.set(f"remote.{name}.annex-ignore", "true", scope="local")  # no content
+    return name
 
 
 def create(ds: Dataset, spec: RemoteSpec, storage_only: bool = True, platform=None,

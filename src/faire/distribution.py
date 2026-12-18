@@ -89,8 +89,16 @@ def sync(plan: Plan, ds: Dataset, stage: str, refs: list[str], only: str | None 
                          if hf else [])
             if hf:
                 remotes.push_mirrors(ds, spec.name, refs)
+        mirror = ""
+        try:  # a copy of the history in the RIA store; the platform remains the source
+            name = remotes.history_mirror(ds, spec)
+            if name:
+                push_history(ds, name, refs)
+        except Exception as exc:
+            logger.warning("history copy of %s not pushed: %s", spec.name, exc)
+            mirror = " (history copy failed)"
         lines.append(f"{ds.config.get(DATASET_ID)}: {t.title} ({spec.name}): "
-                     f"{copied} files sent")
+                     f"{copied} files sent{mirror}")
     return lines
 
 

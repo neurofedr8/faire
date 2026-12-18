@@ -208,3 +208,26 @@ def test_enable_wanted_enables_reachable_store(dataset, tmp_path, monkeypatch):
     monkeypatch.setenv(remotes.ENABLE_ENV, "collection-*")
     assert remotes.enable_wanted(clone_) == {}
     assert "collection-x" in clone_.repo.get_remotes()
+
+
+def test_history_copy_in_a_storage_only_store(dataset, tmp_path):
+    """A storage-only RIA remote gets a git-only sibling with the history, for when the
+    platform is down; none for a release, whose sibling already holds it."""
+    from datalad.api import Dataset
+    from faire.distribution import push_history
+
+    url = f"ria+file://{tmp_path / 'store'}"
+    spec = remotes.RemoteSpec("collection-a", url, "anything", "collection")
+    assert remotes.history_mirror(dataset, spec) is None  # no remote yet
+    remotes.create(dataset, spec, storage_only=True)
+    name = remotes.history_mirror(dataset, spec)
+    assert name == "collection-a-git"
+    assert remotes.history_mirror(dataset, spec) == name  # idempotent
+    assert dataset.config.get(f"remote.{name}.annex-ignore") == "true"
+    push_history(dataset, name, [dataset.repo.get_active_branch()])
+    stored = next((tmp_path / "store").glob("*/*"))
+    assert Dataset(stored).repo.get_hexsha(dataset.repo.get_active_branch()) \
+        == dataset.repo.get_hexsha()
+    release = remotes.RemoteSpec("release-c", url, "anything", "release")
+    remotes.create(dataset, release, storage_only=False)
+    assert remotes.history_mirror(dataset, release) is None
