@@ -18,6 +18,7 @@ datalad-container configuration (`image`, `cmdexec`).
     faire-runner = gpu                              ; optional runner tag
     faire-remotes = collection-sensitive-*          ; optional, special remotes the job enables
     faire-timeout = 14h                             ; optional, timeout of the CI job
+    faire-sbatch = --partition gpu --cpus-per-task 8 --mem 32G   ; optional, Slurm options of the CI job
 ```
 
 | Key | Meaning |
@@ -29,6 +30,7 @@ datalad-container configuration (`image`, `cmdexec`).
 | `faire-after` | Rules this one runs after when both are planned. Changes made by later rules never make an earlier rule due again. |
 | `faire-runner` | Runner tag of the CI job running this rule. |
 | `faire-timeout` | Timeout of the CI job, in hours and minutes: `14h`, `90m`, `1h30m`. Checks take it too. Unset, the job keeps the platform's default (60 minutes on GitLab). GitLab ends a job at the maximum job timeout of its runner at the latest: see `maximum_timeout` in [GitLab](gitlab.md#setting-up-a-hosts-runners). |
+| `faire-sbatch` | Slurm options of the CI job, as one `sbatch` command line string. Rendered on GitLab as the `COMMAND_OPTIONS_SBATCH` variable read by the [Slurm custom executor](https://github.com/NeuroFedR8/gitlab-ci-custom-executor-slurm-enroot_apptainer), with `-t <minutes>` added from `faire-timeout` unless the options hold `-t`/`--time`; `JOB_TIME_SEC` is set from `faire-timeout` so the executor can reuse an allocation. Checks take it too. Ignored on GitHub and by runners that do not use that executor. |
 | `faire-remotes` | Special remotes, as names or patterns separated by spaces or commas, that the CI job enables (its `FAIRE_ENABLE_REMOTES`, see [GitLab](gitlab.md#ci-variables-and-jobs)). Checks take it too. Unset, the job keeps the CI/CD variable of the same name. |
 
 Patterns and commands use `{entity}` placeholders, filled from the session's sample (the entity
