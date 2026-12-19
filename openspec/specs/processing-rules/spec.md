@@ -132,3 +132,29 @@ Every committed result SHALL carry a DataLad run record sufficient for `datalad 
 #### Scenario: Rerun
 - **WHEN** a result commit is rerun in a fresh clone
 - **THEN** the same outputs are produced from the recorded inputs and container
+
+### Requirement: Job timeout
+A rule or check entry MAY carry `faire-timeout`, a duration in hours, minutes or both (`14h`, `90m`, `1h30m`). The CI job of that entry SHALL get that timeout in the rendered pipeline. An entry without it SHALL leave the job on the platform's default. A value that is not a duration SHALL make the plan fail, naming the entry.
+
+#### Scenario: Long rule
+- **WHEN** a due rule has `faire-timeout = 14h` and a pipeline is rendered for GitLab and for GitHub
+- **THEN** its job has a timeout of 14 hours in both, and the jobs of rules without the key have none
+
+#### Scenario: Invalid value
+- **WHEN** an entry has `faire-timeout = soon`
+- **THEN** `faire plan` fails, naming the entry and the value
+
+### Requirement: Runners of faire's own jobs
+A rendered pipeline SHALL tag `sync`, `release`, tag and `verify` jobs with `FAIRE_DATA_RUNNER`, and the `update`, `status`, completeness check, merge, use-as-pilot, mark-missing and empty-pipeline jobs with `FAIRE_GIT_RUNNER`. When the variable is unset or empty, the job SHALL have no tag. Jobs of rules, checks and proposals SHALL take their entry's `faire-runner` only.
+
+#### Scenario: Variables set
+- **WHEN** both variables are set and the superdataset's `dev` and a settled session branch are planned
+- **THEN** the sync job carries the data runner's tag and the merge job the git runner's tag
+
+#### Scenario: Variables empty
+- **WHEN** a variable is unset or set to an empty value
+- **THEN** the jobs it covers are rendered without a tag
+
+#### Scenario: Entry without a runner
+- **WHEN** a due rule names no `faire-runner` and `FAIRE_GIT_RUNNER` is set
+- **THEN** its job has no tag
