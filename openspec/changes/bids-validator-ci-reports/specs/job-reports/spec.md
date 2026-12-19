@@ -33,3 +33,22 @@ When the issues file is missing or cannot be read in its format, `faire report` 
 #### Scenario: Validator crashed
 - **WHEN** the job fails before writing the file
 - **THEN** the log names the missing file and no test is reported as passed
+
+### Requirement: Completeness report
+The rendered `completeness` check job SHALL publish a JUnit report, whatever its outcome, with one test per stream of the session: passed when received, failed when pending, skipped when declared absent. A source session not yet merged SHALL appear as a failed test naming it.
+
+#### Scenario: Pending stream
+- **WHEN** a session of streams `a` and `b` has `b` pending
+- **THEN** the pipeline's tests show `a` passed and `b` failed
+
+#### Scenario: Declared absent
+- **WHEN** a stream is declared missing
+- **THEN** its test is skipped and the check passes
+
+#### Scenario: Awaiting merge
+- **WHEN** a preview session's source is not merged yet
+- **THEN** a failed test names the source
+
+#### Scenario: All received
+- **WHEN** every stream is received and nothing is awaited
+- **THEN** every test passed
