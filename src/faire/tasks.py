@@ -367,8 +367,11 @@ def not_applicable(ds: Dataset, check: Check, entities: dict[str, str]) -> str |
 
 
 def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | None = None,
-               waived: tuple[str, ...] = ()) -> list[CheckResult]:
-    """Run the checks of ``stage`` that apply; a check must leave the worktree unchanged."""
+               waived: tuple[str, ...] = (), failed: tuple[str, ...] = ()
+               ) -> list[CheckResult]:
+    """Run the checks of ``stage`` that apply; a check must leave the worktree unchanged.
+    ``failed`` names checks run elsewhere (``completeness``) that did not pass: the checks
+    following them are skipped."""
     _, checks = load(ds)
     enable_remotes(ds)
     checkout_sources(ds)
@@ -377,7 +380,7 @@ def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | N
         raise TaskError(f"no check {only!r} for stage {stage!r}")
     entities = parse_label(sample) if sample else {}
     results = []
-    failed: set[str] = set()  # checks that failed, or were skipped after one that did
+    failed = set(failed)  # checks that failed, or were skipped after one that did
     for check in _check_order(selected, only is not None):
         blocker = next((a for a in check.after if a in failed), None)
         if blocker:

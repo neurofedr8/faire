@@ -29,7 +29,7 @@ from datalad.runner.exception import CommandError
 from faire.branches import bump_source, checkout_sources
 from faire.merging import drivers
 from faire.project import DMP_COPY
-from faire.rules import expand, load, proposals
+from faire.rules import COMPLETENESS, expand, load, proposals
 from faire.state import (
     BASE,
     TRAILER_PILOT,
@@ -63,7 +63,6 @@ DEFAULTS = {
     "faire.status-sidecar": "sessions.json",
 }
 TRAILER_STATUS = "faire-status"
-COMPLETENESS = "completeness"
 TARGETS = ("dev", "pilot")
 UPDATE_RETRIES = 5
 

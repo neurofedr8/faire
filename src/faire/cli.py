@@ -489,11 +489,13 @@ def _run_checks(ds, stage: str, only: str | None = None, pilot_gate: bool = Fals
     sample = sample_of(ds.repo.get_active_branch() or "")
     waived = _waived(ds, sample)
     results = []
+    incomplete: tuple[str, ...] = ()
     if sample and stage == "collection" and only in (None, L.COMPLETENESS):
         ok, text = L.completeness(ds, sample)
         results.append(T.CheckResult(L.COMPLETENESS, True, ok, text, []))
+        incomplete = () if ok else (L.COMPLETENESS,)
     if only != L.COMPLETENESS:
-        results += T.run_checks(ds, stage, sample, only, waived)
+        results += T.run_checks(ds, stage, sample, only, waived, incomplete)
     found = proposals(ds) if pilot_gate else {}
     exempt = {c.name for c in load(ds)[1].values() if configured(c, found)}
     failed = False
