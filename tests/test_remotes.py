@@ -231,3 +231,30 @@ def test_history_copy_in_a_storage_only_store(dataset, tmp_path):
     release = remotes.RemoteSpec("release-c", url, "anything", "release")
     remotes.create(dataset, release, storage_only=False)
     assert remotes.history_mirror(dataset, release) is None
+
+
+def test_history_copy_in_an_s3_bucket(dataset, monkeypatch):
+    """A storage-only S3 remote gets a datalad-annex sibling under ``git/`` (below the
+    instance's prefix for a stream); none for a release, whose remote holds the history."""
+    from faire.plan import s3_parameters
+
+    url = "datalad-annex::?type=S3&encryption=none&bucket=b&fileprefix=raw/"
+    spec = remotes.RemoteSpec("accepted-a", url, "anything", "accepted")
+    monkeypatch.setattr(remotes, "special_names", lambda ds: set())
+    assert remotes.history_mirror(dataset, spec) is None  # no remote yet
+    monkeypatch.setattr(remotes, "special_names", lambda ds: {"accepted-a"})
+    name = remotes.history_mirror(dataset, spec)
+    assert name == "accepted-a-git"
+    assert remotes.history_mirror(dataset, spec) == name  # idempotent
+    copy = s3_parameters(dataset.config.get(f"remote.{name}.url"))
+    assert copy["fileprefix"] == "raw/git/" and copy["bucket"] == "b"
+    assert dataset.config.get(f"remote.{name}.annex-ignore") == "true"
+    instance = remotes.RemoteSpec("accepted-b", remotes.s3_url_for_instance(url, "scanner"),
+                                  "anything", "accepted")
+    monkeypatch.setattr(remotes, "special_names", lambda ds: {"accepted-a", "accepted-b"})
+    other = remotes.history_mirror(dataset, instance)
+    assert s3_parameters(dataset.config.get(f"remote.{other}.url"))["fileprefix"] \
+        == "raw/scanner/git/"
+    release = remotes.RemoteSpec("release-c", url, "anything", "release")
+    monkeypatch.setattr(remotes, "special_names", lambda ds: {"release-c"})
+    assert remotes.history_mirror(dataset, release) is None

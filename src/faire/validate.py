@@ -245,8 +245,12 @@ def _urls(datasets: list[dict]) -> list[Violation]:
 
 
 def _s3(datasets: list[dict]) -> list[Violation]:
-    """S3 locations: required parameters, no embedded credentials, one dataset per location."""
+    """S3 locations: required parameters, no embedded credentials, one dataset per location,
+    unambiguous credential variables."""
+    from faire.remotes import CREDENTIALS, credential_names
+
     out = []
+    named: dict[tuple[str, str], dict[str, str]] = {}  # variables -> title -> where
     owners: dict[tuple[str, str, str], list[tuple[str, str]]] = {}
     for i, d in enumerate(datasets):
         for j, dist in enumerate(d.get("distribution", [])):
@@ -259,9 +263,19 @@ def _s3(datasets: list[dict]) -> list[Violation]:
                     out.append(Violation(where, f"S3 access_url must name {required!r}"))
             if params.get("embedcreds", "").lower() == "yes":
                 out.append(Violation(where, "S3 access_url must not set embedcreds=yes"))
+            names = credential_names(dist["title"])
+            if names == CREDENTIALS["s3"]:
+                out.append(Violation(where, "title gives the default credential variables "
+                                     f"{names[0]}: retitle it"))
+            named.setdefault(names, {}).setdefault(dist["title"], where)
             location = (params.get("host") or AWS_HOST, params.get("bucket", ""),
                         params.get("fileprefix", ""))
             owners.setdefault(location, []).append((d["dataset_id"]["identifier"], where))
+    for names, titles in named.items():
+        if len(titles) > 1:
+            first, *rest = titles.values()
+            out.append(Violation(first, f"title gives the same credential variables {names[0]} "
+                                 "as " + ", ".join(rest)))
     for (host, bucket, prefix), found in owners.items():
         if len({ident for ident, _ in found}) > 1:
             out.append(Violation(

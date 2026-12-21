@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 
 from datalad.api import Dataset
@@ -54,7 +55,17 @@ def missing_credentials(ds: Dataset, target: Target, platform=None) -> str | Non
     k = remotes.kind(target.spec.url, host)
     if k not in remotes.EVERY_TRANSFER and remotes.status(ds, target.spec) != "missing":
         return None
+    if k == "s3":
+        return remotes.s3_pair(target.title)[1]
     return next((v for v in remotes.CREDENTIALS.get(k, ()) if not os.environ.get(v)), None)
+
+
+def _credentials(t: Target, platform=None):
+    """The scope in which ``t``'s remote is transferred to: S3 gets its distribution's pair."""
+    host = remotes.host_of(platform.url) if platform and hasattr(platform, "url") else None
+    if remotes.kind(t.spec.url, host) == "s3":
+        return remotes.s3_credentials(t.title)
+    return nullcontext()
 
 
 def sync(plan: Plan, ds: Dataset, stage: str, refs: list[str], only: str | None = None,
@@ -69,36 +80,37 @@ def sync(plan: Plan, ds: Dataset, stage: str, refs: list[str], only: str | None 
     remotes.verify_all(ds)
     for t in found:
         spec = t.spec
-        hf = remotes.kind(spec.url) == "hf"
-        if hf:
-            remotes.authenticate(spec.url)
-        state = remotes.status(ds, spec)
-        if state != "ok":
-            remotes.create(ds, spec, storage_only=stage != "release", platform=platform)
-        target = remotes.content_target(ds, spec.name)
-        if target in remotes.special_names(ds):
-            remotes.verify(ds, target)
-        copied = 0
-        if ds.config.get(f"remote.{target}.annex-ignore") != "true":
-            # from anywhere: a CI clone holds no content; copies go through it
-            out = ds.repo.call_annex(["copy", "--auto", "--from-anywhere", "--to", target, "."])
-            copied = sum(1 for line in out.splitlines()  # "(to x...)": a real transfer
-                         if line.startswith("copy ") and "(to " in line)
-        if ds.config.get(f"remote.{spec.name}.url"):  # a git remote, not storage only
-            push_history(ds, spec.name, refs, remotes.replaceable(ds, spec.name, refs)
-                         if hf else [])
+        with _credentials(t, platform):
+            hf = remotes.kind(spec.url) == "hf"
             if hf:
-                remotes.push_mirrors(ds, spec.name, refs)
-        mirror = ""
-        try:  # a copy of the history in the RIA store; the platform remains the source
-            name = remotes.history_mirror(ds, spec)
-            if name:
-                push_history(ds, name, refs)
-        except Exception as exc:
-            logger.warning("history copy of %s not pushed: %s", spec.name, exc)
-            mirror = " (history copy failed)"
-        lines.append(f"{ds.config.get(DATASET_ID)}: {t.title} ({spec.name}): "
-                     f"{copied} files sent{mirror}")
+                remotes.authenticate(spec.url)
+            state = remotes.status(ds, spec)
+            if state != "ok":
+                remotes.create(ds, spec, storage_only=stage != "release", platform=platform)
+            target = remotes.content_target(ds, spec.name)
+            if target in remotes.special_names(ds):
+                remotes.verify(ds, target)
+            copied = 0
+            if ds.config.get(f"remote.{target}.annex-ignore") != "true":
+                # from anywhere: a CI clone holds no content; copies go through it
+                out = ds.repo.call_annex(["copy", "--auto", "--from-anywhere", "--to", target, "."])
+                copied = sum(1 for line in out.splitlines()  # "(to x...)": a real transfer
+                             if line.startswith("copy ") and "(to " in line)
+            if ds.config.get(f"remote.{spec.name}.url"):  # a git remote, not storage only
+                push_history(ds, spec.name, refs, remotes.replaceable(ds, spec.name, refs)
+                             if hf else [])
+                if hf:
+                    remotes.push_mirrors(ds, spec.name, refs)
+            mirror = ""
+            try:  # a copy of the history in the RIA store; the platform remains the source
+                name = remotes.history_mirror(ds, spec)
+                if name:
+                    push_history(ds, name, refs)
+            except Exception as exc:
+                logger.warning("history copy of %s not pushed: %s", spec.name, exc)
+                mirror = " (history copy failed)"
+            lines.append(f"{ds.config.get(DATASET_ID)}: {t.title} ({spec.name}): "
+                         f"{copied} files sent{mirror}")
     return lines
 
 
@@ -271,8 +283,12 @@ def verify(plan: Plan, ds: Dataset, refs: list[str], only: str | None = None,
         k = remotes.kind(t.spec.url)
         if k == "hf":
             remotes.authenticate(t.spec.url)
-        variable = None if fast or k not in remotes.EVERY_TRANSFER else next(
-            (e for e in remotes.CREDENTIALS[k] if not os.environ.get(e)), None)
+        if fast or k not in remotes.EVERY_TRANSFER:
+            variable = None
+        elif k == "s3":
+            variable = remotes.s3_pair(t.title)[1]
+        else:
+            variable = next((e for e in remotes.CREDENTIALS[k] if not os.environ.get(e)), None)
         if variable:
             v.state, v.error = "error", f"needs {variable}"
             continue
@@ -284,11 +300,12 @@ def verify(plan: Plan, ds: Dataset, refs: list[str], only: str | None = None,
         v.checked = len(held)
         if not fast and held:
             probed = True
-            for ref in refs:
-                for r in _records(ds, ["fsck", "--fast", f"--from={target}",
-                                       f"--in={target}", f"--branch={ref}"]):
-                    if not r.get("success", True) and r.get("key") in held:
-                        v.missing.append(held[r["key"]])
+            with _credentials(t):
+                for ref in refs:
+                    for r in _records(ds, ["fsck", "--fast", f"--from={target}",
+                                           f"--in={target}", f"--branch={ref}"]):
+                        if not r.get("success", True) and r.get("key") in held:
+                            v.missing.append(held[r["key"]])
             v.missing = sorted(set(v.missing))
         if v.not_sent or v.missing:
             v.state = "gaps"

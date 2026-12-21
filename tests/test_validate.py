@@ -315,6 +315,21 @@ def test_s3_embedded_credentials(doc):
     assert any("(GIN)" in m and "embedcreds" in m for m in messages(doc))
 
 
+def test_s3_titles_with_the_same_credential_variables(doc):
+    dists = ds(doc, "bids")["distribution"]
+    dists[0]["access_url"], dists[1]["access_url"] = S3.format("a/"), S3.format("b/")
+    dists[0]["title"], dists[1]["title"] = "Raw data", "raw-data"
+    assert any("RAW_DATA_ACCESS_KEY_ID" in m and "same credential" in m for m in messages(doc))
+    dists[1]["title"] = "Raw data"  # the same title: the same credentials, as intended
+    assert not any("credential variables" in m for m in messages(doc))
+
+
+def test_s3_title_giving_the_default_credentials(doc):
+    dist = ds(doc, "bids")["distribution"][1]
+    dist["access_url"], dist["title"] = S3.format("rawbids/"), "AWS"
+    assert any("default credential variables" in m for m in messages(doc))
+
+
 def test_superdataset_named_after_its_identifier(doc):
     from faire import layout
 

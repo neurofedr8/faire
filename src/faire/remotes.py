@@ -4,7 +4,8 @@ How a remote is created follows from the URL:
 
 - ``ria+…``: a RIA store; for ``collection``/``accepted`` only its storage part is created,
   git history lives on the platform, and ``faire sync`` also pushes a copy to a git-only
-  ``<name>-git`` sibling in the store (:func:`history_mirror`).
+  ``<name>-git`` sibling in the store (:func:`history_mirror`), as it does under ``git/`` in an
+  S3 bucket.
   Repositories are located in the store by dataset id.
 - a local path, ``file://``, ``ssh://`` or ``host:path``: a plain sibling. A stream's URL is
   shared by its instances, so each instance gets ``<url>/<instance>``.
@@ -108,6 +109,46 @@ CREDENTIALS = {
 }
 # kinds whose credentials are not stored with the remote: needed for every transfer
 EVERY_TRANSFER = {"s3", "hf"}
+
+
+def credential_names(title: str) -> tuple[str, str]:
+    """The variables an S3 distribution titled ``title`` reads its key id and secret from."""
+    base = slug(title).upper().replace("-", "_")
+    return f"{base}_ACCESS_KEY_ID", f"{base}_SECRET_ACCESS_KEY"
+
+
+def s3_pair(title: str) -> tuple[tuple[str, str] | None, str | None]:
+    """The variables to take the S3 credentials of distribution ``title`` from, and the first
+    one missing. The title's own pair, else (when neither is set) the default ``AWS_*`` pair;
+    a half-set pair is never completed from the other."""
+    own, default = credential_names(title), CREDENTIALS["s3"]
+    for pair in (own, default):
+        missing = next((v for v in pair if not os.environ.get(v)), None)
+        if missing is None:
+            return pair, None
+        if missing != pair[0] or os.environ.get(pair[1]):  # half set: no fallback
+            return None, missing
+    return None, f"{own[0]} (or {default[0]})"
+
+
+@contextmanager
+def s3_credentials(title: str):
+    """Expose the credentials of S3 distribution ``title`` as the ``AWS_*`` variables git-annex
+    reads, for the duration of its transfers only; the previous values are restored."""
+    pair, missing = s3_pair(title)
+    if pair is None:
+        raise RemoteError(f"distribution {title!r} needs {missing}")
+    saved = {k: os.environ.get(k) for k in CREDENTIALS["s3"]}
+    values = [os.environ[v] for v in pair]
+    os.environ.update(dict(zip(CREDENTIALS["s3"], values, strict=True)))
+    try:
+        yield
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def s3_subprefix(url: str, sub: str) -> str:
@@ -272,20 +313,26 @@ def enable_wanted(ds: Dataset) -> dict[str, str]:
 
 
 HISTORY_SUFFIX = "-git"
+HISTORY_PREFIX = "git"  # under the ``fileprefix`` of an S3 location
 
 
 def history_mirror(ds: Dataset, spec: RemoteSpec, alias: str | None = None) -> str | None:
-    """Name of the git-only sibling keeping a copy of the history in the RIA store of ``spec``,
-    created if missing. The platform stays the source of truth: this is redundancy for when it
-    is down. Stores that already receive history (``release``) and other kinds give ``None``."""
-    if kind(spec.url) != "ria" or spec.name not in {*ds.repo.get_remotes(), *special_names(ds)}:
+    """Name of the git-only sibling keeping a copy of the history in the RIA store or S3 bucket
+    of ``spec`` (under ``<fileprefix>git/``), created if missing. The platform stays the source
+    of truth: this is redundancy for when it is down. Stores that already receive history
+    (``release``) and other kinds give ``None``."""
+    k = kind(spec.url)
+    if k not in ("ria", "s3") or spec.name not in {*ds.repo.get_remotes(), *special_names(ds)}:
         return None
     if spec.stage == "release" or f"{spec.name}-storage" in ds.repo.get_remotes():
         return None  # its git sibling already is the history
     name = spec.name + HISTORY_SUFFIX
     if name not in ds.repo.get_remotes():
-        ds.create_sibling_ria(spec.url, name=name, new_store_ok=True, existing="reconfigure",
-                              storage_sibling=False, alias=alias, result_renderer="disabled")
+        if k == "s3":  # through datalad-next's remote helper: a bundle in the bucket
+            ds.repo.add_remote(name, s3_subprefix(spec.url, HISTORY_PREFIX))
+        else:
+            ds.create_sibling_ria(spec.url, name=name, new_store_ok=True, existing="reconfigure",
+                                  storage_sibling=False, alias=alias, result_renderer="disabled")
         ds.config.set(f"remote.{name}.annex-ignore", "true", scope="local")  # no content
     return name
 
