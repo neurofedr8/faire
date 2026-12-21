@@ -139,14 +139,23 @@ git-annex [S3 special remote](https://git-annex.branchable.com/special_remotes/S
   `fileprefix`. A stream's instances share its URL; each stores under
   `<fileprefix><site>_<instrument_id>/`.
 - `collection` and `accepted` remotes hold annexed content only (history stays on the
-  platform); a `release` remote holds history at `fileprefix` and content under
+  platform), and `faire sync` also keeps a copy of the history under `<fileprefix>git/`
+  (`datalad clone 'datalad-annex::?type=S3&…&fileprefix=<fileprefix>git/'`), for when the
+  platform is down. It is a bundle that every sync uploads again in full, so it grows with the
+  history; it is a backup, not a collaboration remote, concurrent syncs of one dataset can
+  overwrite each other, and a failed copy only warns. A `release` remote holds history at `fileprefix` and content under
   `<fileprefix>annex/` (git-annex allows one special remote per prefix), and
   `datalad clone <access_url>` installs the dataset from it (with
   [datalad-next](https://github.com/datalad/datalad-next)).
   Recent git-annex asks a clone to confirm the bucket once before getting content:
   `git annex verifyremote <name>-storage` (faire does this for its own remotes).
-- Credentials come from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the environment;
-  `embedcreds=yes` is refused.
+- Credentials come from the environment, per distribution: `<TITLE>_ACCESS_KEY_ID` and
+  `<TITLE>_SECRET_ACCESS_KEY`, `<TITLE>` being the distribution's title in upper case with
+  other characters as `_` (`Sensitive BIDS` reads `SENSITIVE_BIDS_ACCESS_KEY_ID`). When neither
+  is set, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are used; a half-set pair is an
+  error. Renaming a title renames its variables. The pair is given to git-annex only while
+  that distribution is transferred, and is never written to the dataset; `embedcreds=yes`
+  is refused. `faire validate` rejects titles that give the same variables, and `AWS`.
 
 ### Hugging Face
 

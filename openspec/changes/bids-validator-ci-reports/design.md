@@ -17,6 +17,9 @@ Jobs of entries with `faire-artifact` already run `faire report` in `after_scrip
 - **One converter per format, to a common list of (severity, code, message, file).** The two renderers know nothing of BIDS. A format-neutral file written by the tool would need a wrapper for the validator.
 - **Standard library** (`json`, `xml.etree`) for both outputs.
 - **Issues files under `.faire/reports/`**: the validator skips hidden directories, so a later pass does not flag the earlier one's output.
+- **Completeness has no issues file**: `completeness()` returns its per-stream states (received, pending, declared absent, awaiting merge of a source) and the text is rendered from them; the JUnit file is built from the same data, so the two cannot differ. It has no entry, hence no `faire-artifact`: its job runs the report step itself.
+- **Cases per stream**: pending and awaiting-merge fail, declared absent is skipped, received passes.
+- **`when: always` on the report**: GitLab uploads `reports:` artifacts on success only by default, and the failing run is the one to show.
 - The rendered job declares `artifacts:reports:junit` for a fixed file name that `faire report` writes.
 
 ## Risks / Trade-offs

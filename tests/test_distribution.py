@@ -1,4 +1,5 @@
 import copy
+import os
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from conftest import by_id, make_env, reference_doc, write_doc
 from faire.distribution import SyncError, release_refs, sync, targets
 from faire.plan import Plan
 from faire.project import Project
+from faire.remotes import RemoteError
 
 RESTRICTED = "not metadata=distribution-restrictions=*"
 
@@ -116,6 +118,142 @@ def test_missing_s3_credential(setup, monkeypatch, absent):
         assert set(ds.repo.get_remotes()) == remotes_before
     finally:
         by_id(doc, "bids")["distribution"].pop()
+
+
+def test_s3_credentials_per_distribution(monkeypatch):
+    from faire import remotes
+
+    for variable in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("SENSITIVE_ACCESS_KEY_ID", "sk")
+    monkeypatch.setenv("SENSITIVE_SECRET_ACCESS_KEY", "ss")
+    monkeypatch.setenv("OPEN_ACCESS_KEY_ID", "ok")
+    monkeypatch.setenv("OPEN_SECRET_ACCESS_KEY", "os")
+    seen = []
+    for title in ("Sensitive", "Open"):
+        with remotes.s3_credentials(title):
+            seen.append((os.environ["AWS_ACCESS_KEY_ID"], os.environ["AWS_SECRET_ACCESS_KEY"]))
+        assert "AWS_ACCESS_KEY_ID" not in os.environ  # restored
+    assert seen == [("sk", "ss"), ("ok", "os")]
+
+
+def test_s3_credentials_fallback_and_half_pair(monkeypatch):
+    from faire import remotes
+
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "dk")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "ds")
+    monkeypatch.delenv("SENSITIVE_SECRET_ACCESS_KEY", raising=False)
+    monkeypatch.delenv("SENSITIVE_ACCESS_KEY_ID", raising=False)
+    with remotes.s3_credentials("Sensitive"):
+        assert os.environ["AWS_ACCESS_KEY_ID"] == "dk"
+    monkeypatch.setenv("SENSITIVE_ACCESS_KEY_ID", "sk")  # half a pair: no fallback
+    with pytest.raises(remotes.RemoteError, match="SENSITIVE_SECRET_ACCESS_KEY"):
+        with remotes.s3_credentials("Sensitive"):
+            pass
+    assert os.environ["AWS_ACCESS_KEY_ID"] == "dk"  # restored after the failure
+
+
+def test_s3_credentials_missing_names_the_title_variable(monkeypatch):
+    from faire import remotes
+
+    for variable in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "LAB_S3_ACCESS_KEY_ID",
+                     "LAB_S3_SECRET_ACCESS_KEY"):
+        monkeypatch.delenv(variable, raising=False)
+    assert remotes.s3_pair("Lab S3")[1].startswith("LAB_S3_ACCESS_KEY_ID")
+
+
+def test_sync_scopes_each_s3_distribution_credentials(monkeypatch):
+    from types import SimpleNamespace
+
+    from faire import distribution, remotes
+
+    for title in ("Sensitive", "Open"):
+        base = remotes.credential_names(title)
+        monkeypatch.setenv(base[0], title[0] + "k")
+        monkeypatch.setenv(base[1], title[0] + "s")
+    monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
+    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
+    url = "datalad-annex::?type=S3&encryption=none&bucket=b&fileprefix={}/"
+    found = [distribution.Target(t, remotes.RemoteSpec(f"accepted-{t.lower()}", url.format(t),
+                                                       "anything", "accepted"))
+             for t in ("Sensitive", "Open")]
+    seen = []
+
+    class Repo:
+        def call_annex(self, args):
+            seen.append(os.environ["AWS_ACCESS_KEY_ID"])
+            return ""
+
+    ds = SimpleNamespace(repo=Repo(), config=SimpleNamespace(get=lambda key, *a: None))
+    monkeypatch.setattr(distribution, "targets", lambda *a, **k: found)
+    for name, value in (("verify_all", lambda ds: None), ("status", lambda ds, spec: "ok"),
+                        ("content_target", lambda ds, name: name),
+                        ("special_names", lambda ds: set()),
+                        ("history_mirror", lambda ds, spec: None)):
+        monkeypatch.setattr(remotes, name, value)
+    distribution.sync(None, ds, "accepted", ["dev"])
+    assert seen == ["Sk", "Ok"] and "AWS_ACCESS_KEY_ID" not in os.environ
+
+
+def test_history_copy_push_uses_the_distribution_credentials(monkeypatch):
+    from types import SimpleNamespace
+
+    from faire import distribution, remotes
+
+    base = remotes.credential_names("Open")
+    monkeypatch.setenv(base[0], "ok")
+    monkeypatch.setenv(base[1], "os")
+    monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
+    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
+    url = "datalad-annex::?type=S3&encryption=none&bucket=b&fileprefix=raw/"
+    found = [distribution.Target("Open", remotes.RemoteSpec("accepted-open", url, "x",
+                                                            "accepted"))]
+    seen = []
+    ds = SimpleNamespace(repo=SimpleNamespace(call_annex=lambda args: ""),
+                         config=SimpleNamespace(get=lambda key, *a: None))
+    monkeypatch.setattr(distribution, "targets", lambda *a, **k: found)
+    monkeypatch.setattr(distribution, "push_history",
+                        lambda ds, name, refs: seen.append((name, os.environ["AWS_ACCESS_KEY_ID"])))
+    for name, value in (("verify_all", lambda ds: None), ("status", lambda ds, spec: "ok"),
+                        ("content_target", lambda ds, name: name),
+                        ("special_names", lambda ds: set()),
+                        ("history_mirror", lambda ds, spec: "accepted-open-git")):
+        monkeypatch.setattr(remotes, name, value)
+    distribution.sync(None, ds, "accepted", ["dev"])
+    assert seen == [("accepted-open-git", "ok")]
+
+
+def test_failed_history_copy_only_warns(monkeypatch):
+    from types import SimpleNamespace
+
+    from faire import distribution, remotes
+
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "k")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
+    url = "datalad-annex::?type=S3&encryption=none&bucket=b&fileprefix=raw/"
+    found = [distribution.Target("Open", remotes.RemoteSpec("accepted-open", url, "x",
+                                                            "accepted"))]
+    sent = []
+
+    class Repo:
+        def call_annex(self, args):
+            sent.append(args)
+            return "copy f (to accepted-open...) ok"
+
+    ds = SimpleNamespace(repo=Repo(), config=SimpleNamespace(get=lambda key, *a: None))
+
+    def refuse(ds, spec):
+        raise RemoteError("bucket denies writes")
+
+    monkeypatch.setattr(distribution, "targets", lambda *a, **k: found)
+    for name, value in (("verify_all", lambda ds: None), ("status", lambda ds, spec: "ok"),
+                        ("content_target", lambda ds, name: name),
+                        ("special_names", lambda ds: set()),
+                        ("history_mirror", refuse)):
+        monkeypatch.setattr(remotes, name, value)
+    assert distribution.sync(None, ds, "accepted", ["dev"]) == [
+        "None: Open (accepted-open): 1 files sent (history copy failed)"]
+    assert sent
 
 
 def test_unknown_distribution(setup):

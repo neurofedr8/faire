@@ -152,6 +152,10 @@ variables, which reach the jobs of every runner:
   environment = ["AWS_ACCESS_KEY_ID=<key id>", "AWS_SECRET_ACCESS_KEY=<secret key>"]
 ```
 
+With several S3 buckets and different credentials, give one pair per distribution title
+instead (`SENSITIVE_ACCESS_KEY_ID`, `SENSITIVE_SECRET_ACCESS_KEY`, …, see
+[the S3 section of the profile](profile.md)); the `AWS_*` pair stays the default.
+
 Tags are not access control: whoever edits the CI configuration can pick any tag. Limit what
 a job can reach with the mounts and credentials of each runner. Every runner also receives
 `FAIRE_GITLAB_TOKEN`, which can push to protected branches and so reach any CI variable:

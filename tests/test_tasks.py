@@ -208,6 +208,24 @@ def test_check_after(project, tmp_path):
     assert jobs["check-first"]["needs"] == [] and jobs["check-second"]["needs"] == ["check-first"]
 
 
+def test_check_after_completeness(project, tmp_path):
+    ds = session(project, tmp_path, "04")
+    image = ds.config.get("datalad.containers.validate.image")
+    for key, value in [("image", image), ("cmdexec", "sh {img} {cmd}"),
+                       ("faire-check", "blocking"), ("faire-stage", "collection"),
+                       ("faire-cmd", "check ."), ("faire-after", "completeness")]:
+        ds.config.set(f"datalad.containers.late.{key}", value, scope="local")
+    sample = "subject-04_session-a"
+    got = {r.name: r for r in T.run_checks(ds, "collection", sample)}
+    assert got["late"].passed and got["late"].applies
+    got = {r.name: r for r in T.run_checks(ds, "collection", sample, failed=("completeness",))}
+    assert not got["late"].applies and "completeness did not pass" in got["late"].output
+    checks = [Check("completeness", True, ("collection",), ""),
+              Check("late", True, ("collection",), "", after=("completeness",))]
+    jobs = yaml.safe_load(T.render_gitlab(T.Pipeline(checks=checks)))
+    assert jobs["check-late"]["needs"] == ["check-completeness"]
+
+
 def test_render_golden():
     tasks = [T.Task("unwarp:s", "unwarp", "s"), T.Task("physio:s", "physio", "s"),
              T.Task("deface:s", "deface", "s", ("unwarp:s",), "gpu")]

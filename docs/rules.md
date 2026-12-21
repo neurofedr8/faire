@@ -72,7 +72,8 @@ modality the study never acquires is better left out of the template by its copi
 
 A check with `faire-after` runs only once the checks it names passed: in CI its job `needs`
 them, and `faire test` skips it (as `not applicable`) when one failed. A named check that does
-not apply on the branch is ignored. Use it to run a costlier check, which fetches more
+not apply on the branch is ignored. `completeness`, faire's own check, may be named too: the
+check then waits until every stream of the session has arrived or been marked missing. Use it to run a costlier check, which fetches more
 content, only after a cheap one passed.
 
 A check runs its `cmdexec` directly (no run record) and must leave the dataset unchanged; a

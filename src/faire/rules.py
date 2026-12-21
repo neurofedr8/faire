@@ -20,6 +20,7 @@ from datalad.api import Dataset
 from faire.containers import entries
 
 SELF = "."
+COMPLETENESS = "completeness"  # faire's own check, which other checks may follow
 ARTIFACT_WHEN = ("on_success", "on_failure", "always")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
@@ -113,7 +114,8 @@ def load(ds: Dataset) -> tuple[dict[str, Rule], dict[str, Check]]:
         if unknown:
             raise RuleError(f"rule {rule.name}: faire-after names unknown rules {unknown}")
     for check in checks.values():
-        unknown = [a for a in check.after if a not in checks]
+        # completeness is faire's own check of a session's streams: not an entry
+        unknown = [a for a in check.after if a not in checks and a != COMPLETENESS]
         if unknown:
             raise RuleError(f"check {check.name}: faire-after names unknown checks {unknown}")
     return rules, checks

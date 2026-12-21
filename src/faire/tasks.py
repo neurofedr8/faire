@@ -27,6 +27,7 @@ from faire.branches import checkout_sources
 from faire.containers import entries, get_image, install_cached
 from faire.merging import drivers
 from faire.rules import (
+    COMPLETENESS,
     Artifacts,
     Check,
     configured,
@@ -368,8 +369,11 @@ def not_applicable(ds: Dataset, check: Check, entities: dict[str, str]) -> str |
 
 
 def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | None = None,
-               waived: tuple[str, ...] = ()) -> list[CheckResult]:
-    """Run the checks of ``stage`` that apply; a check must leave the worktree unchanged."""
+               waived: tuple[str, ...] = (), failed: tuple[str, ...] = ()
+               ) -> list[CheckResult]:
+    """Run the checks of ``stage`` that apply; a check must leave the worktree unchanged.
+    ``failed`` names checks run elsewhere (``completeness``) that did not pass: the checks
+    following them are skipped."""
     _, checks = load(ds)
     enable_remotes(ds)
     checkout_sources(ds)
@@ -378,7 +382,7 @@ def run_checks(ds: Dataset, stage: str, sample: str | None = None, only: str | N
         raise TaskError(f"no check {only!r} for stage {stage!r}")
     entities = parse_label(sample) if sample else {}
     results = []
-    failed: set[str] = set()  # checks that failed, or were skipped after one that did
+    failed = set(failed)  # checks that failed, or were skipped after one that did
     for check in _check_order(selected, only is not None):
         blocker = next((a for a in check.after if a in failed), None)
         if blocker:
@@ -566,7 +570,7 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
     pending: tuple[str, ...] = ()
     gate: tuple[str, ...] | None = None
     if stage == "collection":
-        checks = [Check(L.COMPLETENESS, True, ("collection",), ""), *checks]
+        checks = [Check(COMPLETENESS, True, ("collection",), ""), *checks]
         pending = tuple(s for s, v in L.compute(ds, label, branch).items() if v == L.PENDING)
         entries_ = proposals(ds)
         if entries_:
@@ -614,8 +618,6 @@ def _job_env(remotes_: str | None, sbatch: str | None, timeout: str | None) -> d
 def render_gitlab(p: Pipeline) -> str:
     """A GitLab child pipeline. Task pushes skip CI; ``status`` ends the wave and starts the
     next one when the branch moved. Checks and manual waiver jobs run on a settled branch."""
-    from faire.lifecycle import COMPLETENESS
-
     jobs: dict[str, dict] = {
         "stages": ["jobs", "tasks", "status", "checks", "merge", "downstream"],
         # CI checks out a detached commit; faire reads the session from the branch

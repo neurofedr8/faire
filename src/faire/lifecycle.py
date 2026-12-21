@@ -63,7 +63,6 @@ DEFAULTS = {
     "faire.status-sidecar": "sessions.json",
 }
 TRAILER_STATUS = "faire-status"
-COMPLETENESS = "completeness"
 TARGETS = ("dev", "pilot")
 UPDATE_RETRIES = 5
 

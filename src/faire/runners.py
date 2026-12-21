@@ -3,7 +3,8 @@ tokens of runners created on the platform.
 
 faire knows nothing of the roles: the template lists its runners in ``runners.yml`` (name ->
 description, tags, protected, run_untagged, maximum_timeout) and its files hold two
-placeholders, filled in here:
+placeholders, filled in here (it may also list CI variables to give the root group a default
+for, in ``group-variables.yml``):
 ``@TOKEN:<name>@`` (the token of that runner) and ``@ENV:<NAME>@`` (an environment variable).
 """
 
@@ -22,6 +23,7 @@ import yaml
 from faire.platform import Platform, PlatformError, RunnerSpec
 
 SPECS_FILE = "runners.yml"
+VARIABLES_FILE = "group-variables.yml"  # optional: CI variable -> default value of the group
 STATE_FILE = ".faire-runners.json"  # name -> description and token, readable by its owner only
 PLACEHOLDER = re.compile(r"@(TOKEN|ENV):([A-Za-z0-9_-]+)@")
 
@@ -57,6 +59,19 @@ def load_specs(path: Path) -> dict[str, RunnerSpec]:
     except (OSError, ValueError, AttributeError, yaml.YAMLError) as exc:
         raise RunnersError(f"cannot read {SPECS_FILE}: {exc}") from exc
     return specs
+
+
+def load_group_variables(path: Path) -> dict[str, str]:
+    """The group CI variables the template gives a default for; none without the file."""
+    if not path.is_file():
+        return {}
+    try:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(doc, dict) or not all(isinstance(v, str) for v in doc.values()):
+            raise ValueError("not a mapping of variable names to text")
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        raise RunnersError(f"cannot read {VARIABLES_FILE}: {exc}") from exc
+    return {str(k): v for k, v in doc.items()}
 
 
 def _read_state(path: Path) -> dict[str, dict[str, str]]:
@@ -140,10 +155,31 @@ def provision(rendered: Path, directory: Path, platform: Callable[[], Platform |
             f"{directory / STATE_FILE}: use --reset-token to replace its token, or give it in "
             f"{', '.join(token_variable(n) for n in conflicts)}")
 
+    wanted = load_group_variables(rendered / VARIABLES_FILE)
+    existing: dict[str, str] = {}
+    if wanted:
+        backend = backend or platform()
+        if backend is not None:
+            try:
+                existing = backend.get_group_variables()
+            except PlatformError as exc:
+                raise RunnersError(str(exc)) from exc
+    missing = {k: v for k, v in wanted.items() if k not in existing}
+    can_set = bool(wanted) and (backend is not None or dry_run)
+
     verbs = {"given": "uses the given token of", "recorded": "keeps the token of",
              "create": "creates" if not dry_run else "would create",
              "reset": "resets the token of" if not dry_run else "would reset the token of"}
     report = [f"{verbs[s.action]} runner {s.name} ({s.spec.description})" for s in steps]
+    for key, value in wanted.items():
+        if key in missing:
+            if can_set:
+                report.append(f"{'would set' if dry_run else 'sets'} group variable {key}")
+            else:
+                report.append(f"no platform: set the group variable {key} to {value!r} by hand")
+        else:
+            note = "" if existing[key] == value else " (differs from the template's, left as is)"
+            report.append(f"keeps group variable {key}{note}")
     if dry_run:
         return report
 
@@ -183,4 +219,11 @@ def provision(rendered: Path, directory: Path, platform: Callable[[], Platform |
             if target.exists():
                 target.chmod(target.stat().st_mode | 0o600)
             shutil.copyfile(path, target)
+
+    if backend is not None:
+        for key, value in missing.items():
+            try:
+                backend.set_group_variable(key, value)
+            except PlatformError as exc:
+                raise RunnersError(str(exc)) from exc
     return report

@@ -266,6 +266,25 @@ class GitLabPlatform(Platform):
         names = [a["user"]["username"] for a in getattr(state, "approved_by", [])]
         return [n for n in names if n != me]
 
+    def get_group_variables(self) -> dict[str, str]:
+        try:
+            group = self.gl.groups.get(self.group)
+            return {v.key: v.value for v in group.variables.list(get_all=True)}
+        except gle.GitlabError as exc:
+            raise self._wrap(exc) from exc
+
+    def set_group_variable(self, key: str, value: str) -> None:
+        try:
+            group = self.gl.groups.get(self.group)
+            group.variables.create({"key": key, "value": value})
+        except gle.GitlabError as exc:
+            if getattr(exc, "response_code", None) in (401, 403):
+                raise PlatformError(
+                    f"GitLab: not allowed to set the variable {key} of {self.group}: this needs "
+                    f"the Owner role on the group and a token with the `api` scope ({exc})"
+                ) from exc
+            raise self._wrap(exc) from exc
+
     def find_runner(self, description: str) -> str | None:
         try:
             group = self.gl.groups.get(self.group)
