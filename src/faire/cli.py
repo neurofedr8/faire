@@ -483,18 +483,18 @@ def _run_checks(ds, stage: str, only: str | None = None, pilot_gate: bool = Fals
     ``pilot_gate``, one not configured by a proposal entry)."""
     from faire import lifecycle as L
     from faire import tasks as T
-    from faire.rules import configured, load, proposals
+    from faire.rules import COMPLETENESS, configured, load, proposals
     from faire.state import sample_of
 
     sample = sample_of(ds.repo.get_active_branch() or "")
     waived = _waived(ds, sample)
     results = []
     incomplete: tuple[str, ...] = ()
-    if sample and stage == "collection" and only in (None, L.COMPLETENESS):
+    if sample and stage == "collection" and only in (None, COMPLETENESS):
         ok, text = L.completeness(ds, sample)
-        results.append(T.CheckResult(L.COMPLETENESS, True, ok, text, []))
-        incomplete = () if ok else (L.COMPLETENESS,)
-    if only != L.COMPLETENESS:
+        results.append(T.CheckResult(COMPLETENESS, True, ok, text, []))
+        incomplete = () if ok else (COMPLETENESS,)
+    if only != COMPLETENESS:
         results += T.run_checks(ds, stage, sample, only, waived, incomplete)
     found = proposals(ds) if pilot_gate else {}
     exempt = {c.name for c in load(ds)[1].values() if configured(c, found)}

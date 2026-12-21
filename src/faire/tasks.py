@@ -27,6 +27,7 @@ from faire.branches import checkout_sources
 from faire.containers import entries, get_image, install_cached
 from faire.merging import drivers
 from faire.rules import (
+    COMPLETENESS,
     Artifacts,
     Check,
     configured,
@@ -568,7 +569,7 @@ def pipeline(ds: Dataset, branch: str, stage: str = "collection",
     pending: tuple[str, ...] = ()
     gate: tuple[str, ...] | None = None
     if stage == "collection":
-        checks = [Check(L.COMPLETENESS, True, ("collection",), ""), *checks]
+        checks = [Check(COMPLETENESS, True, ("collection",), ""), *checks]
         pending = tuple(s for s, v in L.compute(ds, label, branch).items() if v == L.PENDING)
         entries_ = proposals(ds)
         if entries_:
@@ -600,8 +601,6 @@ def downstream_paths(project_path: str, own: str, targets: list[str]) -> tuple[s
 def render_gitlab(p: Pipeline) -> str:
     """A GitLab child pipeline. Task pushes skip CI; ``status`` ends the wave and starts the
     next one when the branch moved. Checks and manual waiver jobs run on a settled branch."""
-    from faire.lifecycle import COMPLETENESS
-
     jobs: dict[str, dict] = {
         "stages": ["jobs", "tasks", "status", "checks", "merge", "downstream"],
         # CI checks out a detached commit; faire reads the session from the branch
