@@ -214,6 +214,7 @@ def test_history_copy_in_a_storage_only_store(dataset, tmp_path):
     """A storage-only RIA remote gets a git-only sibling with the history, for when the
     platform is down; none for a release, whose sibling already holds it."""
     from datalad.api import Dataset
+
     from faire.distribution import push_history
 
     url = f"ria+file://{tmp_path / 'store'}"
