@@ -10,4 +10,4 @@
 
 ## 2. Integration
 
-- [ ] 2.1 Sync a dataset to two buckets with different keys (MinIO is enough); verify both receive their content, and that `grep -r` for the secrets in the dataset and `.git` finds nothing
+- [x] 2.1 Sync a dataset to two buckets with different keys (MinIO is enough); verify both receive their content, and that `grep -r` for the secrets in the dataset and `.git` finds nothing
