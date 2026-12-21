@@ -7,10 +7,12 @@ FAIRE_TEST_S3_BUCKET (default `faire-test`). Each run stores under a new prefix 
 
 import os
 import uuid
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
 from datalad.api import clone
+from datalad.runner.exception import CommandError
 
 from conftest import by_id, make_env, reference_doc, write_doc
 from faire import layout, remotes
@@ -61,6 +63,7 @@ def setup(tmp_path_factory, reference, templates_root):
     dicoms["distribution"].append(env.dist("Lab S3", "collection", s3("dicoms/")))
     by_id(doc, "bids")["distribution"] += [
         env.dist("Lab S3", "accepted", s3("rawbids/")),
+        env.dist("Open S3", "accepted", s3("open/")),
         env.dist("Lab S3 release", "release", s3("rawbids-release/")),
     ]
     plan = Plan.from_document(doc)
@@ -92,9 +95,69 @@ def test_stream_instances_under_their_prefix(setup):
 
 def test_accepted_is_content_only(setup):
     _, plan, _, ds = setup
-    sync(plan, ds, "accepted", ["dev"])
+    sync(plan, ds, "accepted", ["dev"], only="Lab S3")
     assert "accepted-lab-s3" in ds.repo.call_annex(["whereis", "data.bin"])
     assert not ds.config.get("remote.accepted-lab-s3.url")
+
+
+WRONG = "not-a-credential"
+
+
+def add_file(ds, name: str) -> None:
+    (Path(ds.path) / name).write_bytes(f"{RUN}{name}".encode())
+    ds.save(result_renderer="disabled")
+
+
+def test_a_distribution_uses_its_own_pair_over_the_default(setup, monkeypatch):
+    """``OPEN_S3_*`` is the only pair that works here: the default one is wrong."""
+    _, plan, _, ds = setup
+    real = {k: os.environ[k] for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")}
+    monkeypatch.setenv("OPEN_S3_ACCESS_KEY_ID", real["AWS_ACCESS_KEY_ID"])
+    monkeypatch.setenv("OPEN_S3_SECRET_ACCESS_KEY", real["AWS_SECRET_ACCESS_KEY"])
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", WRONG)
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", WRONG)
+    sync(plan, ds, "accepted", ["dev"], only="Open S3")
+    assert "accepted-open-s3" in ds.repo.call_annex(["whereis", "data.bin"])
+    assert os.environ["AWS_ACCESS_KEY_ID"] == WRONG  # the default pair is back
+
+
+def test_a_wrong_own_pair_is_not_replaced_by_the_default(setup, monkeypatch):
+    """The default pair is right, but ``LAB_S3_*`` is set and wrong: the transfer must fail."""
+    _, plan, _, ds = setup
+    add_file(ds, "late.bin")
+    monkeypatch.setenv("LAB_S3_ACCESS_KEY_ID", WRONG)
+    monkeypatch.setenv("LAB_S3_SECRET_ACCESS_KEY", WRONG)
+    with pytest.raises(Exception):  # noqa: B017 - git-annex's refusal, however it is raised
+        sync(plan, ds, "accepted", ["dev"], only="Lab S3")
+    assert "accepted-lab-s3" not in ds.repo.call_annex(["whereis", "late.bin"])
+    assert os.environ["AWS_ACCESS_KEY_ID"] != WRONG
+
+
+def test_no_credential_is_left_in_the_dataset(setup):
+    _, _, _, ds = setup
+    secret = os.environ["AWS_SECRET_ACCESS_KEY"].encode()
+    git = Path(ds.path) / ".git"
+    for path in git.rglob("*"):
+        if path.is_file() and "objects" not in path.relative_to(git).parts:
+            assert secret not in path.read_bytes(), path
+    for ref in ("git-annex", "dev"):  # committed history, packed or not
+        with pytest.raises(CommandError):  # exit 1: no match
+            ds.repo.call_git(["grep", "-F", "-q", secret.decode(), ref])
+
+
+@pytest.mark.xfail(strict=False, reason=(
+    "the history copy goes through the same datalad-annex:: remote helper as the release "
+    "below, which git-annex refuses on a prefix it has used before (see its skip reason)"))
+def test_history_copy_restores_the_dataset(setup, tmp_path):
+    _, plan, _, ds = setup
+    for _ in range(2):  # the second push goes to a prefix that holds the first
+        lines = sync(plan, ds, "accepted", ["dev"], only="Lab S3")
+        assert "history copy failed" not in lines[0]
+    copy = clone(source=s3("rawbids/git/"), path=str(tmp_path / "copy"),
+                 result_renderer="disabled")
+    with suppress(CommandError):  # the helper may not check a branch out
+        copy.repo.call_git(["checkout", "-q", "-b", "dev", "refs/remotes/origin/dev"])
+    assert copy.repo.get_hexsha("refs/remotes/origin/dev") == ds.repo.get_hexsha("dev")
 
 
 @pytest.mark.skip(reason=(
