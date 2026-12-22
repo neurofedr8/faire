@@ -292,11 +292,15 @@ def enable_wanted(ds: Dataset) -> dict[str, str]:
     has them and they are not enabled yet. Returns the reason for each one that cannot be
     enabled here; raises :class:`RemoteError` for those listed in ``FAIRE_ENABLE_REMOTES``."""
     patterns, strict = wanted_remotes()
-    names = [n for n in sorted(special_names(ds))
-             if n and n not in ds.repo.get_remotes()
-             and any(fnmatch.fnmatchcase(n, pat) for pat in patterns)]
+    wanted = [n for n in sorted(special_names(ds))
+              if n and any(fnmatch.fnmatchcase(n, pat) for pat in patterns)]
+    enabled = set(ds.repo.get_remotes())
+    names = [n for n in wanted if n not in enabled]
     failed = {}
     with _no_prompt():
+        for name in wanted:
+            if name in enabled:
+                verify(ds, name)  # auto-enabled by a clone: git-annex leaves it unverified
         for name in names:
             try:
                 ds.repo.enable_remote(name)
