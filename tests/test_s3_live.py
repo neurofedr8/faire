@@ -7,7 +7,6 @@ FAIRE_TEST_S3_BUCKET (default `faire-test`). Each run stores under a new prefix 
 
 import os
 import uuid
-from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -145,19 +144,52 @@ def test_no_credential_is_left_in_the_dataset(setup):
             ds.repo.call_git(["grep", "-F", "-q", secret.decode(), ref])
 
 
-@pytest.mark.xfail(strict=False, reason=(
+HISTORY_XFAIL = pytest.mark.xfail(strict=False, reason=(
     "the history copy goes through the same datalad-annex:: remote helper as the release "
     "below, which git-annex refuses on a prefix it has used before (see its skip reason)"))
+
+
+def restore(url: str, path: Path, branch: str, storage: str):
+    """Clone a history copy, check out ``branch`` and enable its content remote."""
+    copy = clone(source=url, path=str(path), result_renderer="disabled")
+    copy.repo.call_git(["checkout", "-q", "-B", branch, f"refs/remotes/origin/{branch}"])
+    copy.repo.enable_remote(storage)  # clones do not enable the project's stores themselves
+    remotes.verify(copy, storage)
+    return copy
+
+
+@HISTORY_XFAIL
 def test_history_copy_restores_the_dataset(setup, tmp_path):
     _, plan, _, ds = setup
     for _ in range(2):  # the second push goes to a prefix that holds the first
         lines = sync(plan, ds, "accepted", ["dev"], only="Lab S3")
         assert "history copy failed" not in lines[0]
-    copy = clone(source=s3("rawbids/git/"), path=str(tmp_path / "copy"),
-                 result_renderer="disabled")
-    with suppress(CommandError):  # the helper may not check a branch out
-        copy.repo.call_git(["checkout", "-q", "-b", "dev", "refs/remotes/origin/dev"])
-    assert copy.repo.get_hexsha("refs/remotes/origin/dev") == ds.repo.get_hexsha("dev")
+    copy = restore(s3("rawbids/git/"), tmp_path / "copy", "dev", "accepted-lab-s3")
+    assert copy.repo.get_hexsha("dev") == ds.repo.get_hexsha("dev")
+    copy.get("data.bin", result_renderer="disabled")
+    assert (tmp_path / "copy" / "data.bin").read_bytes() == b"\0accepted"
+
+
+@HISTORY_XFAIL
+def test_stream_instances_keep_separate_history_copies(setup, tmp_path):
+    """Each instance's history is under its own prefix, and restores its own content."""
+    _, plan, proj, _ = setup
+    prefixes = set()
+    for instance in INSTANCES:
+        unit = next(u for u in layout.units(plan) if u.label == f"dicoms/{instance}")
+        ds = proj.dataset(unit)
+        branch = ds.repo.get_active_branch()
+        lines = sync(plan, ds, "collection", [branch], only="Lab S3")
+        assert "history copy failed" not in lines[0]
+        prefix = s3_parameters(ds.config.get("remote.collection-lab-s3-git.url"))["fileprefix"]
+        assert prefix == f"{RUN}/dicoms/{instance}/git/"
+        prefixes.add(prefix)
+        copy = restore(s3(f"dicoms/{instance}/git/"), tmp_path / instance, branch,
+                       "collection-lab-s3")
+        assert copy.repo.get_hexsha(branch) == ds.repo.get_hexsha(branch)
+        copy.get(f"{instance}.dcm", result_renderer="disabled")
+        assert (tmp_path / instance / f"{instance}.dcm").read_bytes() == instance.encode()
+    assert len(prefixes) == len(INSTANCES)
 
 
 @pytest.mark.skip(reason=(
