@@ -15,6 +15,13 @@ primary source. A session branch therefore differs from `dev` by its sample's ou
 status only. Sessions are merged by faire, never through the platform: once the blocking
 checks (including `completeness`) passed, the session pipeline offers a manual `merge` job.
 
+If a source's repository was recreated (for instance after a failed `faire init` was redone), its
+origin holds another dataset than the one registered, and the commits `base` records do not exist
+there. `update` stops with the source's path instead of failing in a clone. Once you checked that the
+repository is the intended one, run `faire run --task update --adopt-source <path>` (repeatable): `base`
+registers the new dataset id and points at its `dev`. `dev`, `pilot` and sessions that did not move that
+pointer take it with the merge; a session that did conflicts and has to be redone.
+
 `completeness` fails while a stream of the session is pending. A session's streams are those of the
 plan's `session_sets` (see `docs/profile.md`) equal to, or the only one containing, the streams indexed
 for its sample and those a reviewer marked with `faire mark`. A session whose streams fit no set, or

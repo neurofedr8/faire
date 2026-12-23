@@ -413,19 +413,20 @@ def _push(ds: Dataset, branch: str, ci: bool) -> None:
                       f"HEAD:refs/heads/{branch}"])
 
 
-def _update_base(ds: Dataset) -> list[str]:
+def _update_base(ds: Dataset, adopt: frozenset[str] = frozenset()) -> list[str]:
     """Point every source at its ``dev`` head on ``base``; recompute when another update
-    pushed first, so the pointer history stays linear."""
+    pushed first, so the pointer history stays linear. A source in ``adopt`` whose origin
+    holds another dataset than the registered one is registered anew."""
     for attempt in range(UPDATE_RETRIES):
         _fetch(ds)
         ds.repo.call_git(["checkout", "-q", "-B", BASE, f"refs/remotes/origin/{BASE}"])
-        checkout_sources(ds)
+        checkout_sources(ds, missing_ok=True)  # a pointer to a commit origin lost is replaced
         paths = [p for ps in sources(ds).values() for p in ps]
-        moved = [p for p in paths if bump_source(ds, p, "dev", save=False)]
+        moved = [p for p in paths if bump_source(ds, p, "dev", save=False, adopt=p in adopt)]
         if not moved:
             return []
-        ds.save(path=moved, message="faire: update sources\n\n" + "\n".join(moved),
-                result_renderer="disabled")
+        ds.save(path=[*moved, ".gitmodules"], message="faire: update sources\n\n"
+                + "\n".join(moved), result_renderer="disabled")
         try:
             _push(ds, BASE, ci=False)
             return [f"updated {p} on {BASE}" for p in moved]
@@ -563,13 +564,21 @@ def _point(ds: Dataset, branch: str, pointers: dict[str, str]) -> bool:
     return True
 
 
-def update(ds: Dataset, platform=None, repository=None) -> list[str]:
+def update(ds: Dataset, platform=None, repository=None,
+           adopt: tuple[str, ...] = ()) -> list[str]:
     """The ``update`` task on ``base``: sources to their ``dev`` heads, ``base`` merged into
     ``dev``, ``pilot`` and every open session, and sessions opened for new samples. A preview
     dataset also follows its sources' open sessions: it opens one for each, points it at the
-    source session's head, and closes it when the source session was abandoned."""
+    source session's head, and closes it when the source session was abandoned.
+
+    A source whose origin was recreated (another DataLad id than the registered one) stops
+    the update, unless its path is in ``adopt``: ``base`` then registers the new dataset and
+    points at its ``dev``. Branches that did not move that pointer take it with the merge."""
+    unknown = sorted(set(adopt) - set(_source_paths(ds)))
+    if unknown:
+        raise LifecycleError(f"not sources of this dataset: {', '.join(unknown)}")
     original = ds.repo.get_active_branch()
-    lines = _update_base(ds)
+    lines = _update_base(ds, frozenset(adopt))
     for target in TARGETS:
         if target in _remote_branches(ds) and _merge_base_into(ds, target, ci=False):
             lines.append(f"merged {BASE} into {target}")
@@ -623,7 +632,7 @@ def update(ds: Dataset, platform=None, repository=None) -> list[str]:
                                          f"Conversion of {label}.", draft=True)
         lines.append(f"opened {branch}")
     ds.repo.call_git(["checkout", "-q", original or BASE])
-    checkout_sources(ds)
+    checkout_sources(ds, missing_ok=True)
     return lines
 
 

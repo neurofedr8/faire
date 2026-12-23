@@ -434,35 +434,41 @@ def plan_cmd(dataset_path, ci_render, stage, project_path) -> None:
 @click.option("--task", "task_id", help="Task id from `faire plan`.")
 @click.option("--all", "run_all", is_flag=True, help="Run every due task, wave after wave.")
 @click.option("--no-push", is_flag=True, help="Commit locally only.")
-def run_cmd(dataset_path, task_id, run_all, no_push) -> None:
+@click.option("--adopt-source", "adopt", multiple=True, metavar="PATH",
+              help="With --task update: register the dataset a source's origin now holds, when "
+                   "it was recreated (another DataLad id than the registered one).")
+def run_cmd(dataset_path, task_id, run_all, no_push, adopt) -> None:
     """Run one task, or all due tasks, of the current session branch.
 
     Task ``update`` (planned on ``base``) moves source pointers, merges ``base`` into ``dev``,
-    ``pilot`` and open sessions, and opens sessions for new samples."""
+    ``pilot`` and open sessions, and opens sessions for new samples. It stops at a source whose
+    origin was recreated, until ``--adopt-source`` names it."""
+    from faire import lifecycle as L
     from faire import tasks as T
+    from faire.branches import SourceReplaced
 
     if bool(task_id) == bool(run_all):
         raise click.UsageError("give either --task or --all")
+    if adopt and task_id != "update":
+        raise click.UsageError("--adopt-source goes with --task update")
     if task_id == "update" or not no_push:  # update fetches origin whatever --no-push says
         _require_ci_token()
     ds = _dataset(dataset_path)
     try:
         if task_id == "update":
-            from faire import lifecycle as L
-
             try:
                 platform, repo = _platform_from_env()
             except click.ClickException as exc:
                 logger.debug("continuing without a platform: %s", exc)
                 platform = repo = None
-            for line in L.update(ds, platform, repo) or ["nothing to update"]:
+            for line in L.update(ds, platform, repo, adopt) or ["nothing to update"]:
                 click.echo(line)
         elif task_id:
             click.echo(f"{task_id}: {T.run_task(ds, task_id, push=not no_push)}")
         else:
             for line in T.run_all(ds, push=not no_push):
                 click.echo(line)
-    except T.TaskError as exc:
+    except (T.TaskError, L.LifecycleError, SourceReplaced) as exc:
         raise click.ClickException(str(exc)) from exc
 
 

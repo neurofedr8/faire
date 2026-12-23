@@ -1,12 +1,14 @@
 import json
+import shutil
 from pathlib import Path
 
 import pytest
-from datalad.api import Dataset, clone
+from datalad.api import Dataset, clone, create
 
 from conftest import make_env, reference_doc, write_doc
 from faire import lifecycle as L
 from faire import tasks as T
+from faire.branches import SourceReplaced
 from faire.indexing import Indexer
 from faire.plan import Plan
 from faire.platform.fake import FakePlatform
@@ -317,3 +319,57 @@ def test_merge_session_diverged_sources(project, tmp_path):
         L.merge_session(fresh, fake, repo, fresh.repo.get_hexsha())
     assert fresh.repo.get_active_branch() == "dev"  # merge aborted, clone usable
     assert not fresh.repo.call_git(["status", "--porcelain", "--untracked-files=no"]).strip()
+
+
+# -- sources recreated or pruned on their origin -------------------------------------------
+
+
+@pytest.fixture
+def registered(tmp_path):
+    """A dataset registering one source, which origin then loses: (super, source, new clone)."""
+    src = create(str(tmp_path / "src"), result_renderer="disabled")
+    src.repo.call_git(["branch", "-M", "dev"])
+    sup = create(str(tmp_path / "sup"), result_renderer="disabled")
+    sup.repo.call_git(["branch", "-M", "base"])
+    sup.config.set("receive.denyCurrentBranch", "updateInstead", scope="local")
+    clone(source=src.path, path=str(sup.pathobj / SOURCE), dataset=sup, result_renderer="disabled")
+    sup.repo.call_git(["config", "-f", ".gitmodules", f"submodule.{SOURCE}.url", src.path])
+    sup.save(message="register", result_renderer="disabled")
+    return sup, src
+
+
+SOURCE = "sourcedata/s/x"
+
+
+def worktree(sup, tmp_path):
+    return clone(source=sup.path, path=str(tmp_path / "work"), result_renderer="disabled")
+
+
+def test_update_stops_at_a_recreated_source_until_adopted(registered, tmp_path):
+    sup, src = registered
+    old_id = src.id
+    shutil.rmtree(src.path)
+    new = create(src.path, result_renderer="disabled")
+    new.repo.call_git(["branch", "-M", "dev"])
+    work = worktree(sup, tmp_path)
+    with pytest.raises(SourceReplaced, match=rf"--adopt-source {SOURCE}"):
+        L._update_base(work)
+    assert tree(sup, "base")[SOURCE][1] != new.repo.get_hexsha()  # nothing pushed
+    other = worktree(sup, tmp_path / "other")
+    with pytest.raises(L.LifecycleError, match="not sources"):
+        L.update(other, adopt=("sourcedata/s/y",))
+    assert L._update_base(other, frozenset({SOURCE})) == [f"updated {SOURCE} on base"]
+    assert tree(sup, "base")[SOURCE][1] == new.repo.get_hexsha()
+    ids = sup.repo.call_git(["config", "-f", ".gitmodules", f"submodule.{SOURCE}.datalad-id"])
+    assert ids.strip() == new.id != old_id
+    assert L._update_base(worktree(sup, tmp_path / "again")) == []  # consistent now
+
+
+def test_update_replaces_a_pointer_to_a_pruned_commit(registered, tmp_path):
+    sup, src = registered
+    src.repo.call_git(["commit", "-q", "--allow-empty", "--amend", "-m", "rewritten"])
+    src.repo.call_git(["reflog", "expire", "--expire=now", "--all"])
+    src.repo.call_git(["gc", "-q", "--prune=now"])
+    work = worktree(sup, tmp_path)
+    assert L._update_base(work) == [f"updated {SOURCE} on base"]
+    assert tree(sup, "base")[SOURCE][1] == src.repo.get_hexsha()
