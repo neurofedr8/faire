@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0", "pytest-xdist>=3.9.0", "ruff>=0.17.7"]
+dev = ["pytest>=9.2.0", "pytest-xdist>=3.9.0", "ruff>=0.17.8"]
 
 [project.scripts]
 faire = "faire.cli:main"
