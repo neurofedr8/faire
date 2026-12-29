@@ -108,6 +108,21 @@ def test_waves_in_place_and_rerun(project, tmp_path):
     assert fresh.repo.call_git(["status", "--porcelain"]).strip() == ""
 
 
+def test_run_changing_nothing_is_recorded(project, tmp_path):
+    """A rule with nothing to rewrite (no date to shift) is not due again."""
+    ds = session(project, tmp_path, "83")
+    ds.config.set("datalad.containers.deface.faire-cmd", "check .", scope="branch")
+    ds.save(message="deface does nothing", result_renderer="disabled")
+    T.run_task(ds, "convert:subject-83_session-a")
+    before = ds.repo.get_hexsha()
+    assert T.run_task(ds, "deface:subject-83_session-a") == "ran"
+    assert ds.repo.get_hexsha("HEAD~1") == before
+    assert "faire-rule: deface" in ds.repo.call_git(["log", "-1", "--format=%B"])
+    assert ds.repo.call_git(["diff", "--name-only", before, "HEAD"]) == ""
+    assert "deface:subject-83_session-a" not in ids(T.plan(ds))
+    assert T.run_task(ds, "deface:subject-83_session-a") == "up-to-date"
+
+
 def test_output_not_wanted_by_collection_storage(project, tmp_path):
     index(project, tmp_path, "41", physio=b"\0binary")  # binary: annexed outputs
     ds = checkout(project, tmp_path, "41", "clone", new=True)

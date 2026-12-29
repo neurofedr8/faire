@@ -167,12 +167,16 @@ def run_task(ds: Dataset, task_id: str, push: bool = True) -> str:
     if os.environ.get("GITHUB_ACTIONS"):
         message += "\n\n[skip ci]"
     get_image(ds, name)
+    head = ds.repo.get_hexsha()
     ds.containers_run(
         expand(rule.cmd, entities), container_name=name,
         inputs=[expand(p, entities) for p in rule.inputs],
         outputs=[expand(p, entities) for p in rule.outputs],
         message=message, result_renderer="disabled",
     )
+    if ds.repo.get_hexsha() == head:
+        # DataLad commits nothing when nothing changed: record the run, or the rule stays due
+        ds.repo.call_git(["commit", "-q", "--allow-empty", "-m", message])
     if push:
         publish(ds, branch)
     return "ran"

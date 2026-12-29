@@ -95,11 +95,15 @@ A task is a rule applied to one sample. It SHALL be due when its inputs exist at
 - **THEN** the rendered pipeline runs the checks
 
 ### Requirement: Run
-`faire run --task <id>` SHALL re-check that the task is due, retrieve only its inputs, execute it with `datalad containers-run` with declared inputs and outputs, commit, merge the branch's remote head, and push with retries; it SHALL push content to the dataset's `collection` remotes. A task whose inputs are absent SHALL exit with status zero and no commit. `faire run --all` SHALL run all due tasks in order in one process. Behaviour SHALL be the same in and out of CI.
+`faire run --task <id>` SHALL re-check that the task is due, retrieve only its inputs, execute it with `datalad containers-run` with declared inputs and outputs, commit (an empty commit with the rule and sample trailers when the run changed nothing), merge the branch's remote head, and push with retries; it SHALL push content to the dataset's `collection` remotes. A task whose inputs are absent SHALL exit with status zero and no commit. `faire run --all` SHALL run all due tasks in order in one process. Behaviour SHALL be the same in and out of CI.
 
 #### Scenario: Concurrent pushes
 - **WHEN** two tasks on one branch push at the same time
 - **THEN** the second merges the first's commit and its push succeeds
+
+#### Scenario: Nothing to change
+- **WHEN** a task's command leaves the dataset as it was
+- **THEN** its run is recorded and the task is not due again
 
 #### Scenario: No longer due
 - **WHEN** a task is run after another job already ran it
