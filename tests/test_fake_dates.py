@@ -10,13 +10,6 @@ from faire.project import Project
 REFERENCE = 1514764800  # 2018-01-01, the default reference of `datalad check-dates`
 
 
-# The git-annex branch also gets the real date of `git annex init` in siblings made by
-# `datalad create-sibling`, which ignores fake dates (reported upstream); strict, so that the
-# mark is removed once DataLad is fixed.
-UPSTREAM_SIBLING_DATES = pytest.mark.xfail(
-    strict=True, reason="datalad create-sibling inits the sibling's annex with real dates")
-
-
 def real_dates(path, annex=True) -> dict:
     """Real dates in commits and tags, and with ``annex`` in the git-annex branch too."""
     revs = ["--all"] if annex else ["--exclude=git-annex", "--branches", "--tags"]
@@ -50,7 +43,6 @@ def test_fake_dates_from_creation(project):
     assert real_dates(project.path("derivatives/fmriprep"))
 
 
-@UPSTREAM_SIBLING_DATES
 def test_no_real_date_in_annex_branch(project):
     assert real_dates(project.path("rawdata")) == {}
 
