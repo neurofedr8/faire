@@ -128,3 +128,10 @@ def test_annex_allowed_ips_rejects_ranges(monkeypatch):
     result = CliRunner().invoke(main, ["status", "--help"])
     assert result.exit_code != 0
     assert "exact IP addresses" in result.output
+
+
+def test_adopt_source_goes_with_update(tmp_path):
+    result = CliRunner().invoke(main, ["run", "--all", "--adopt-source", "sourcedata/a/b",
+                                       "--dataset", str(tmp_path)])
+    assert result.exit_code != 0
+    assert "--adopt-source goes with --task update" in result.output

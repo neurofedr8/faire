@@ -27,6 +27,8 @@ Stage `collection` SHALL cover stream `dev` and session branches, `accepted` the
 ### Requirement: Downstream update
 A push to `dev` of a stream or a session merge into `dev` SHALL start `update` on `base` of every dataset derived from it; a push to `base` SHALL start its own; a session branch with no task due SHALL start `update` of its preview datasets. `update` SHALL commit the source pointers at their sources' `dev` heads on `base`, recomputing them on the latest `base` when another update pushed first, then merge `base` into `dev`, `pilot` and every open session branch, and open sessions. On a preview session branch, a conflict on a source pointer SHALL be resolved to the pointer the session's source state requires.
 
+A source whose origin holds another dataset than the one registered in `.gitmodules` (another DataLad id) SHALL stop `update` with an error naming it, whatever commit `base` records. `update --adopt-source <path>` SHALL instead register the id origin holds and point `base` at its `dev`. A recorded commit that origin lacks for the same dataset SHALL not stop `update`: its pointer is replaced by `dev`.
+
 #### Scenario: New session
 - **WHEN** session `sub-01 ses-001` is indexed in `dicoms`
 - **THEN** `bids` `base` points at the new `dicoms` commit, and `bids` has branch `convert/sub-01_ses-001` and a draft pull request

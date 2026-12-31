@@ -45,7 +45,7 @@ RUN git config --system merge.faire-tsv.driver "faire merge-driver tsv %O %A %B 
 RUN curl -fsSL --output /usr/local/bin/gitlab-runner https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-linux-amd64 \
  && chmod +x /usr/local/bin/gitlab-runner
 
-RUN git clone https://github.com/bpinsard/gitlab-ci-custom-executor-slurm-enroot_apptainer.git /opt/apptainer-runner
+RUN git clone https://github.com/neurofedr8/gitlab-ci-custom-executor-slurm-enroot_apptainer.git /opt/apptainer-runner
 
 # fail the build if any of the tools does not run on this base
 RUN faire --help >/dev/null \
