@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
   "click>=8.5.1",
-  "datalad>=1.8.1",  # create-sibling keeps fake dates
+  "datalad>=1.9.0",  # create-sibling keeps fake dates
   "datalad-container>=1.2.8",
   "datalad-next @ git+https://github.com/neurofedr8/datalad-next@fix/io_close_bug",
   "copier>=9.19.1",
@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0", "pytest-xdist>=3.9.0", "ruff>=0.17.7"]
+dev = ["pytest>=9.2.0", "pytest-xdist>=3.9.0", "ruff>=0.17.8"]
 
 [project.scripts]
 faire = "faire.cli:main"
